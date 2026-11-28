@@ -1,0 +1,9 @@
+{
+  "name": "emil-kowalski-skills",
+  "version": "2026.11.15",
+  "description": "Animação e acabamento de interface: criar, revisar, coordenar e remover animações, testar a tela com dados extremos (Emil Kowalski, licença MIT).",
+  "author": { "name": "Emil Kowalski", "url": "https://emilkowal.ski" },
+  "homepage": "https://aiforui.dev/skills",
+  "repository": "https://github.com/emilkowalski/skills",
+  "license": "MIT"
+}

@@ -56,3 +56,16 @@ ships with the ComfyUI-MiniMaxH3-Easy nodes; TSRS only calls ComfyUI over HTTP.
 What a model makes is under that model's own license. MiniMax H3 is licensed
 under the MiniMax H3 Community License Agreement, Copyright © 2026 MiniMax, which
 limits the territories in which it may be used.
+
+## Hallmark and Emil Kowalski's skills
+
+Two example plugins in `exemplos/plugins/` are other people's work, copied with
+their MIT licenses (the `LICENSE` file in each folder):
+
+- `hallmark/`: **Hallmark** by Nutlope, made by Together AI
+  (github.com/Nutlope/hallmark, v2.0.0). One local change: its skill description
+  says that in TSRS it is for real websites only, never for videos rendered to MP4.
+- `emil-kowalski-skills/`: the skills of **Emil Kowalski**
+  (github.com/emilkowalski/skills, aiforui.dev), all but `write-swift`.
+
+Each folder's `CREDITOS.md` says where it came from and what works where in TSRS.
