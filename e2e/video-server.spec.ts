@@ -15,7 +15,9 @@ const sh = (args: string[]) => {
   if (r.status !== 0) throw new Error(r.stderr)
 }
 const probe = (file: string, entries: string) =>
-  spawnSync('ffprobe', ['-v', 'error', '-show_entries', entries, '-of', 'csv=p=0', file], { encoding: 'utf8' }).stdout.trim()
+  spawnSync('ffprobe', ['-v', 'error', '-show_entries', entries, '-of', 'csv=p=0', file], { encoding: 'utf8' })
+    // newer ffprobe ends a stream's line with an empty field ("640,360,") when it has side data
+    .stdout.trim().split(/\r?\n/).map((line) => line.replace(/,+$/, '')).join('\n')
 
 // A stand-in for a voice line: tones with a pause between the two sentences.
 function voice(file: string, first: number, pause: number, second: number) {

@@ -196,9 +196,11 @@ test('the preview makes the MP4 with a soundtrack, inside TSRS', async ({ page }
     const probe = spawnSync(ffprobe, ['-v', 'error', '-show_entries', 'stream=codec_type,width,height', '-of', 'json', saved], {
       encoding: 'utf8',
     })
-    expect(JSON.parse(probe.stdout).streams).toEqual([
+    // ffprobe 7+ adds a side_data_list to some streams: compare only the fields asked for.
+    const streams = JSON.parse(probe.stdout).streams.map(({ codec_type, width, height }: Record<string, unknown>) => ({ codec_type, width, height }))
+    expect(streams).toEqual([
       { codec_type: 'video', width: 1280, height: 720 },
-      { codec_type: 'audio' },
+      { codec_type: 'audio', width: undefined, height: undefined },
     ])
     const download = page.waitForEvent('download')
     await link.click()
