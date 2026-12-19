@@ -8,6 +8,7 @@ import { listElevenModels, listVoices, type ElevenModel, type ElevenVoice } from
 import { elevenSpeechPrice } from './mediaPrice'
 import { bestVoice, browserVoiceList, trySpeaking, voiceQuality } from './speech'
 import { formatCost } from './usage'
+import { HEYGEN_FREE_MODEL, HEYGEN_VOICES, heygenLabel, heygenVoiceIn, isHeygenModel, withHeygenVoice } from './heygenVoices'
 
 // The account's voices and models, asked for once per key and session.
 const voiceLists = new Map<string, Promise<ElevenVoice[]>>()
@@ -432,5 +433,38 @@ export function PiperVoiceField(p: { value: string; onChange: (key: string) => v
       )}
       {status && <p className="text-xs text-muted-foreground">{status}</p>}
     </div>
+  )
+}
+
+// HeyGen's public voices on Runware, picked by name. The voice goes into the
+// options (speech.voice), and the free model is chosen when no HeyGen model is.
+export function HeygenVoiceField(p: {
+  model: string
+  options: string
+  label: string
+  onChange: (fields: { model?: string; options: string }) => void
+}) {
+  const chosen = heygenVoiceIn(p.options)
+  const known = HEYGEN_VOICES.some((v) => v.id === chosen)
+  return (
+    <select
+      aria-label={p.label}
+      className="select-native min-w-48 flex-1"
+      value={known ? chosen : ''}
+      onChange={(e) => {
+        const options = withHeygenVoice(p.options, e.target.value, currentLocale().slice(0, 2))
+        if (options === null) return
+        p.onChange(isHeygenModel(p.model) ? { options } : { model: HEYGEN_FREE_MODEL, options })
+      }}
+    >
+      <option value="" disabled>
+        {chosen ? t('Outra voz (nas opções)') : t('Escolha uma voz HeyGen')}
+      </option>
+      {HEYGEN_VOICES.map((v) => (
+        <option key={v.id} value={v.id}>
+          {heygenLabel(v)}
+        </option>
+      ))}
+    </select>
   )
 }

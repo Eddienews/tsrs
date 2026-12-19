@@ -20,7 +20,7 @@ import {
   sourceName,
   type MediaService,
 } from './media'
-import { BrowserVoiceField, ElevenModelField, ElevenVoiceField, PiperVoiceField } from './VoiceFields'
+import { BrowserVoiceField, ElevenModelField, ElevenVoiceField, HeygenVoiceField, PiperVoiceField } from './VoiceFields'
 import type { MediaChoice, MediaKind, Settings } from './types'
 
 const VoiceMaker = lazy(() => import('./VoiceMaker'))
@@ -186,6 +186,9 @@ function KindChoice(props: Props & { kind: MediaKind }) {
             />
           )
         )}
+        {service?.id === 'runware' && kind === 'audio' && (
+          <HeygenVoiceField model={choice.model} options={choice.options} label={t('Voz HeyGen')} onChange={set} />
+        )}
       </div>
       {choice.source === COMFY && kind === 'image' && (
         <p className={hint}>
@@ -293,13 +296,18 @@ function ReaderChoice(props: Props) {
             />
           </>
         ) : service ? (
-          <Input
-            aria-label={t('Voz ou modelo da leitura')}
-            className="h-9 min-w-48 flex-1 font-mono text-xs"
-            placeholder={fallback}
-            value={choice.model}
-            onChange={(e) => set({ model: e.target.value.trim() })}
-          />
+          <>
+            <Input
+              aria-label={t('Voz ou modelo da leitura')}
+              className="h-9 min-w-48 flex-1 font-mono text-xs"
+              placeholder={fallback}
+              value={choice.model}
+              onChange={(e) => set({ model: e.target.value.trim() })}
+            />
+            {service === 'runware' && (
+              <HeygenVoiceField model={choice.model} options={choice.options} label={t('Voz HeyGen')} onChange={set} />
+            )}
+          </>
         ) : (
           <BrowserVoiceField value={choice.model} lang={locale()} onChange={(model) => set({ model })} />
         )}

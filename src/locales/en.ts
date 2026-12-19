@@ -1,5 +1,20 @@
 // English text for each Portuguese string passed to t().
 export const en: Record<string, string> = {
+  // HeyGen voices on Runware
+  'Voz HeyGen': 'HeyGen voice',
+  'Escolha uma voz HeyGen': 'Choose a HeyGen voice',
+  'Outra voz (nas opções)': 'Another voice (in the options)',
+  'calma e suave': 'calm and gentle',
+  'calorosa e cordial': 'warm and cordial',
+  'viva e animada': 'bright and spirited',
+  'calorosa e tranquila': 'warm and soothing',
+  'alegre e enérgica': 'upbeat and lively',
+  'descontraída': 'casual and relaxed',
+  'firme e pausada': 'firm and deliberate',
+  'clara e profissional': 'clear and businesslike',
+  'séria e contida': 'serious and composed',
+  'calma e tranquila': 'calm and soothing',
+  'pensativa e clara': 'thoughtful and clear',
   // App
   'Informe a URL base de {provider} nas configurações.':
     'Enter the base URL for {provider} in the settings.',

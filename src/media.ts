@@ -255,7 +255,7 @@ export const COMFY_IMAGE_MODEL = 'z-image-turbo'
 export const SDCPP = 'sdcpp'
 export const SDCPP_IMAGE_MODEL = 'sd-server'
 
-export const READER_SOURCES = [PIPER, 'elevenlabs', 'openai', 'gemini', 'minimax', 'cartesia']
+export const READER_SOURCES = [PIPER, 'elevenlabs', 'openai', 'gemini', 'minimax', 'cartesia', 'runware']
 
 // Who reads replies aloud now, or null for the browser's own voices (also
 // when the chosen source has no key, or the keys are locked).
