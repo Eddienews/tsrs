@@ -174,6 +174,25 @@ describe('generateMedia', () => {
     expect(calls[1].body[0]).toEqual({ taskType: 'getResponse', taskUUID: calls[0].body[0].taskUUID })
   })
 
+  it('speaks with a HeyGen voice on Runware: the text goes in speech, with no prompt', async () => {
+    routes.push([
+      /api\.runware\.ai/,
+      (call) => json({ data: [{ taskUUID: call.body[0].taskUUID, status: 'success', audioURL: 'https://am.runware.ai/a.mp3', cost: 0 }] }),
+    ])
+    routes.push([/am\.runware\.ai/, () => file('audio/mpeg')])
+    const options = '{"speech": {"voice": "826be797681d4b1a92042b54b3c75c64", "language": "pt"}}'
+    const target = { source: 'runware', model: 'heygen:voice@1.0-turbo-free', options }
+    const made = await run(settingsWith({ runware: 'rw' }), target, 'audio')
+    expect(made).toMatchObject({ mime: 'audio/mpeg', data: 'AQID', cost: 0 })
+    const task = calls[0].body[0]
+    expect(task).toMatchObject({
+      taskType: 'audioInference',
+      model: 'heygen:voice@1.0-turbo-free',
+      speech: { text: 'um gato', voice: '826be797681d4b1a92042b54b3c75c64', language: 'pt' },
+    })
+    expect(task.positivePrompt).toBeUndefined()
+  })
+
   it('reports a Runware error', async () => {
     routes.push([/api\.runware\.ai/, () => json({ errors: [{ message: 'Invalid model' }] })])
     await expect(

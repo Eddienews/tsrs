@@ -1615,6 +1615,48 @@ test('picks an ElevenLabs voice and model, and shows what audio costs', async ({
   await expect(reply(page).last()).toContainText(/US\$\s0,0200/)
 })
 
+test('picks a HeyGen voice on Runware by name, for audio and for reading aloud', async ({ page }) => {
+  const tasks: any[] = []
+  const headers = { 'access-control-allow-origin': '*' }
+  await page.route('https://api.runware.ai/**', (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ headers: { ...headers, 'access-control-allow-headers': '*' } })
+    const task = JSON.parse(route.request().postData() ?? '[]')[0]
+    tasks.push(task)
+    return route.fulfill({
+      headers,
+      json: { data: [{ taskUUID: task.taskUUID, status: 'success', audioURL: 'https://am.runware.ai/a.wav', cost: 0 }] },
+    })
+  })
+  await page.route('https://am.runware.ai/**', (route) => route.fulfill({ body: silence(), contentType: 'audio/wav', headers }))
+  await connect(page)
+  await openSettings(page, 'Mídia')
+  await page.getByLabel('Chave de Runware').fill('rw-key')
+  await page.locator('#media-audio').selectOption('runware')
+
+  // Choosing a voice by name fills in the free model and the voice in the options.
+  await page.getByLabel('Voz HeyGen').selectOption({ label: 'Gareth · descontraída' })
+  await expect(page.getByLabel('Modelo de áudio', { exact: true })).toHaveValue('heygen:voice@1.0-turbo-free')
+  await expect(page.getByLabel('Opções do modelo de áudio')).toHaveValue(
+    '{"speech":{"voice":"826be797681d4b1a92042b54b3c75c64","language":"pt"}}',
+  )
+
+  // Reading aloud can use Runware too, with its own voice.
+  await page.getByLabel('Leitura em voz alta').selectOption('runware')
+  await page.locator('.reader').getByLabel('Voz HeyGen').selectOption({ label: 'Meredith · séria e contida' })
+  await expect(page.getByLabel('Voz ou modelo da leitura')).toHaveValue('heygen:voice@1.0-turbo-free')
+  await closeSettings(page)
+
+  await page.getByRole('button', { name: 'Áudio' }).click()
+  await page.getByPlaceholder(/texto a narrar/).fill('Olá do TSRS')
+  await page.getByPlaceholder(/texto a narrar/).press('Enter')
+  await expect(reply(page).last().locator('audio')).toBeVisible()
+  expect(tasks[0]).toMatchObject({
+    taskType: 'audioInference',
+    model: 'heygen:voice@1.0-turbo-free',
+    speech: { text: 'Olá do TSRS', voice: '826be797681d4b1a92042b54b3c75c64', language: 'pt' },
+  })
+})
+
 test('asks for the price of a model the app does not know, and shows the cost', async ({ page }) => {
   await connect(page, 'sk-paid')
   await send(page, 'primeira')
