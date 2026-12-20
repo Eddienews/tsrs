@@ -25,6 +25,13 @@ test('builds the ffmpeg steps: clips cut to their scenes, music under the voice'
   const graph = base[base.indexOf('-filter_complex') + 1]
   expect(graph).toContain('[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,trim=duration=2.000')
   expect(graph).toContain('[v0][v1]concat=n=2:v=1:a=0[out]')
+  // An AI image holds its scene with a slow zoom instead of looping like a clip.
+  const still = baseArgs([{ file: 'midia/cena-1.png', duration: 2 }, { file: 'b.mp4', duration: 1 }], 1080, 1920, 30, 'out.mp4')
+  expect(still.slice(4, 6)).toEqual(['-i', 'midia/cena-1.png'])
+  const stillGraph = still[still.indexOf('-filter_complex') + 1]
+  expect(stillGraph).toContain("[0:v]scale=2160:3840:force_original_aspect_ratio=increase,crop=2160:3840,zoompan=z='1+0.08*on/60'")
+  expect(stillGraph).toContain(':d=60:s=1080x1920:fps=30')
+  expect(stillGraph).toContain('[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30')
   expect(mixArgs('voz.mp3', null, 0.2, 3, 'mix.wav')).toEqual(['-hide_banner', '-loglevel', 'error', '-y', '-i', 'voz.mp3', '-af', 'apad,atrim=0:3.000', '-ar', '48000', '-ac', '2', 'mix.wav'])
   const mixed = mixArgs('voz.mp3', 'musica.mp3', 0.2, 3, 'mix.wav')
   expect(mixed[mixed.indexOf('-filter_complex') + 1]).toContain('sidechaincompress')

@@ -130,8 +130,9 @@ manager) and Chrome, Edge or Playwright's Chromium.
   Lottie or your own drawing per frame) with a timeline in the preview; **Make
   MP4** renders it frame by frame with a soundtrack. See [Motion video](#motion-video).
 - **Short videos** (Reels, TikTok, Shorts): ask for a topic and TSRS narrates the
-  scenes with word timings, finds free stock clips (Pexels, Pixabay) for each,
-  cuts them to the voice, adds word-by-word captions, title, end card and music
+  scenes with word timings, shows a free stock clip (Pexels, Pixabay) or an AI
+  image from your image service (Runware, OpenAI, Gemini, ComfyUI…) for each,
+  cuts them to the voice (images with a slow zoom), adds word-by-word captions, title, end card and music
   under the voice, and saves the MP4 with a `CREDITOS.md` in the project folder.
 - **Design tools** for the pages a conversation makes: the model finds real,
   openly licensed pictures of the subject (Openverse, Wikimedia Commons, the Art

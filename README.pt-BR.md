@@ -137,8 +137,9 @@ de pacotes) e do Chrome, do Edge ou do Chromium do Playwright.
   Lottie ou desenho próprio por quadro) com linha do tempo no preview; **Gerar
   MP4** renderiza quadro a quadro, com trilha. Veja [Vídeo motion](#vídeo-motion).
 - **Vídeos curtos** (Reels, TikTok, Shorts): peça um tema e o TSRS narra as cenas
-  com o tempo de cada palavra, busca trechos de vídeo gratuitos (Pexels, Pixabay)
-  para cada uma, corta na voz, põe legendas palavra a palavra, título, cartão final
+  com o tempo de cada palavra, mostra em cada uma um trecho de vídeo gratuito
+  (Pexels, Pixabay) ou uma imagem feita por IA pelo seu serviço de imagem (Runware,
+  OpenAI, Gemini, ComfyUI…), corta na voz (imagens com um zoom lento), põe legendas palavra a palavra, título, cartão final
   e música por baixo da voz, e salva o MP4 com um `CREDITOS.md` na pasta do projeto.
 - **Ferramentas de design** para as páginas que a conversa faz: o modelo busca
   imagens reais e de licença aberta do assunto (Openverse, Wikimedia Commons, Art

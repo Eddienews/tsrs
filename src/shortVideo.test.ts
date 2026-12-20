@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Word } from './narration'
 import { narrator, shortToolSet } from './shortTool'
-import { TAIL, captionGroups, chooseClip, shortOverlay } from './shortVideo'
+import { TAIL, captionGroups, chooseClip, imagePrompt, shortOverlay, stillTarget, wantsImages } from './shortVideo'
 import type { StockClip } from './stock'
 import type { Settings } from './types'
 
@@ -53,5 +53,39 @@ describe('short video parts', () => {
     // No voice or no stock key: no tool.
     expect(shortToolSet({ settings, project: () => undefined, voice: null, musicTarget: null, onStep: () => {}, onDone: () => {} })).toBeNull()
     expect(shortToolSet({ settings, project: () => undefined, voice: eleven, musicTarget: null, onStep: () => {}, onDone: () => {} })).toBeNull()
+    // No stock key but an image service: the scenes are drawn, so the tool is offered.
+    const runware = { source: 'runware', model: 'runware:101@1', options: '' }
+    expect(shortToolSet({ settings, project: () => undefined, voice: eleven, musicTarget: null, imageTarget: runware, onStep: () => {}, onDone: () => {} })).not.toBeNull()
+  })
+})
+
+describe('short video AI images', () => {
+  it('asks the image service for the shape of the video, unless the options set a size', () => {
+    const runware = { source: 'runware', model: 'runware:101@1', options: '' }
+    expect(JSON.parse(stillTarget(runware, '9:16').options)).toEqual({ width: 768, height: 1344 })
+    expect(JSON.parse(stillTarget({ ...runware, options: '{"steps":4}' }, '16:9').options)).toEqual({ steps: 4, width: 1344, height: 768 })
+    // The user's own size wins.
+    expect(stillTarget({ ...runware, options: '{"width":512,"height":512}' }, '9:16').options).toBe('{"width":512,"height":512}')
+    expect(JSON.parse(stillTarget({ source: 'openai', model: 'gpt-image-1', options: '' }, '9:16').options)).toEqual({ size: '1024x1536' })
+    // A service without a size option is asked as it is.
+    const gemini = { source: 'gemini', model: 'imagen', options: '' }
+    expect(stillTarget(gemini, '9:16')).toBe(gemini)
+  })
+
+  it('draws every scene when asked or when there is no stock key, never without an image service', () => {
+    expect(wantsImages('images', true, true)).toBe(true)
+    expect(wantsImages('stock', false, true)).toBe(false)
+    expect(wantsImages('auto', true, true)).toBe(false)
+    expect(wantsImages('auto', false, true)).toBe(true)
+    expect(wantsImages(undefined, false, true)).toBe(true)
+    expect(wantsImages('images', true, false)).toBe(false)
+  })
+
+  it('describes the picture with the scene and the shared look, asking for no text in it', () => {
+    const plan = { title: 'Morning coffee', imageStyle: 'warm film photo' }
+    expect(imagePrompt({ text: 'Bom dia', search: 'coffee cup', image: 'a steaming cup on a wooden table' }, plan)).toBe(
+      'a steaming cup on a wooden table. warm film photo. no text, no letters, no watermark',
+    )
+    expect(imagePrompt({ text: 'Bom dia', search: 'coffee cup' }, { title: 'Coffee' })).toBe('coffee cup. no text, no letters, no watermark')
   })
 })
