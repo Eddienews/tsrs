@@ -22,17 +22,36 @@ function run(command, args) {
   return result
 }
 
-// The ffmpeg arguments that put the clips one after another, each scaled to
+export const isStill = (file) => /\.(png|jpe?g|webp)$/i.test(String(file))
+
+// The ffmpeg arguments that put the scenes one after another, each scaled to
 // cover the frame, cropped to it and cut to its scene; a clip shorter than its
-// scene loops.
+// scene loops. A still image (an AI image for the scene) is held for the
+// scene with a slow push in, or out on every other still: zoompan makes every
+// frame of the scene from the one picture, drawn at twice the size first so
+// the zoom does not shake.
 export function baseArgs(scenes, width, height, fps, out) {
   const args = ['-hide_banner', '-loglevel', 'error', '-y']
-  for (const scene of scenes) args.push('-stream_loop', '-1', '-i', scene.file)
-  const parts = scenes.map(
-    (scene, i) =>
-      `[${i}:v]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},` +
-      `fps=${fps},setsar=1,trim=duration=${scene.duration.toFixed(3)},setpts=PTS-STARTPTS[v${i}]`,
-  )
+  for (const scene of scenes) {
+    if (isStill(scene.file)) args.push('-i', scene.file)
+    else args.push('-stream_loop', '-1', '-i', scene.file)
+  }
+  let stills = 0
+  const parts = scenes.map((scene, i) => {
+    const cut = `trim=duration=${scene.duration.toFixed(3)},setpts=PTS-STARTPTS[v${i}]`
+    if (!isStill(scene.file)) {
+      return (
+        `[${i}:v]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},` +
+        `fps=${fps},setsar=1,${cut}`
+      )
+    }
+    const frames = Math.max(1, Math.round(scene.duration * fps))
+    const zoom = stills++ % 2 === 0 ? `1+0.08*on/${frames}` : `1.08-0.08*on/${frames}`
+    return (
+      `[${i}:v]scale=${width * 2}:${height * 2}:force_original_aspect_ratio=increase,crop=${width * 2}:${height * 2},` +
+      `zoompan=z='${zoom}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${width}x${height}:fps=${fps},setsar=1,${cut}`
+    )
+  })
   const graph = `${parts.join(';')};${scenes.map((_, i) => `[v${i}]`).join('')}concat=n=${scenes.length}:v=1:a=0[out]`
   args.push('-filter_complex', graph, '-map', '[out]', '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', out)
   return args

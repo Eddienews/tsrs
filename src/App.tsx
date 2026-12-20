@@ -2088,6 +2088,7 @@ export default function App() {
       project: () => ensureProject(chatId),
       voice: narrator(current, locked, mediaTargets.audio),
       musicTarget: current.mediaKeys.elevenlabs?.trim() ? { source: 'elevenlabs', model: 'music', options: '' } : null,
+      imageTarget: mediaTargets.image,
       onStep: (callId, progress) =>
         patchReply((m) => ({
           ...m,

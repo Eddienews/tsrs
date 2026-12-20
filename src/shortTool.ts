@@ -22,11 +22,13 @@ export const SHORT_TOOL: ToolDef = {
   name: 'make_short_video',
   description:
     'Make a short narrated video (for Reels, TikTok, Shorts, or 16:9) in the project folder: ' +
-    'TSRS narrates the scenes with the chosen voice, finds a free stock clip for each scene, ' +
+    'TSRS narrates the scenes with the chosen voice, shows a free stock clip or an AI image (made by the image ' +
+    'service in Settings) for each scene, ' +
     'cuts them to the narration, adds word-by-word captions, the title, an end card and ' +
     'optional music. Write the narration in the language of the conversation, short spoken ' +
     'sentences; about 2.5 words per second (a 30 s video is about 75 words, 4 to 7 scenes). ' +
-    'For each scene give a concrete visual search in English. It takes a few minutes.',
+    'For each scene give a concrete visual search in English, and for AI images a picture description in ' +
+    'English. It takes a few minutes.',
   schema: {
     type: 'object',
     properties: {
@@ -39,6 +41,7 @@ export const SHORT_TOOL: ToolDef = {
           properties: {
             text: { type: 'string', description: 'What the narrator says in this scene.' },
             search: { type: 'string', description: 'Stock video search in English, concrete and visual.' },
+            image: { type: 'string', description: 'For an AI image: what the picture shows, in English (subject, setting, light, framing).' },
           },
           required: ['text', 'search'],
         },
@@ -46,6 +49,12 @@ export const SHORT_TOOL: ToolDef = {
       cta: { type: 'string', description: 'End card line, such as a handle or a call to action.' },
       music: { type: 'string', description: "'generate' for new music, 'none', or a music file of the project (such as midia/trilha.mp3)." },
       music_style: { type: 'string', description: 'What the generated music should be like.' },
+      visuals: {
+        type: 'string',
+        enum: ['auto', 'stock', 'images'],
+        description: "'images' for AI images in every scene, 'stock' for stock clips, 'auto' (default): stock when there is a stock key, else images.",
+      },
+      image_style: { type: 'string', description: 'For AI images: one look for every scene (style, palette, light), so they match.' },
     },
     required: ['title', 'scenes'],
   },
@@ -57,10 +66,13 @@ export function shortToolSet(opts: {
   project: () => ChatProject | null | undefined | Promise<ChatProject | null | undefined>
   voice: MediaTarget | null
   musicTarget: MediaTarget | null
+  // The image service of Settings → Media, for scenes drawn by AI.
+  imageTarget?: MediaTarget | null
   onStep: (callId: string, text: string) => void
   onDone: (result: ShortResult) => void
 }): ToolSet | null {
-  if (!opts.voice || !stockServices(opts.settings).length) return null
+  // A voice, and pictures from stock or from the image service.
+  if (!opts.voice || (!stockServices(opts.settings).length && !opts.imageTarget)) return null
   return localTools([SHORT_TOOL], t('Vídeo curto'), async (call: ToolCall, signal): Promise<ToolResult> => {
     const project = await opts.project()
     if (!project) return { content: 'This conversation has no project folder.', isError: true }
@@ -69,10 +81,16 @@ export function shortToolSet(opts: {
     const plan: ShortPlan = {
       title: String(input.title ?? '').trim() || 'Vídeo',
       format,
-      scenes: (Array.isArray(input.scenes) ? input.scenes : []).map((s: any) => ({ text: String(s?.text ?? ''), search: String(s?.search ?? '') })),
+      scenes: (Array.isArray(input.scenes) ? input.scenes : []).map((s: any) => ({
+        text: String(s?.text ?? ''),
+        search: String(s?.search ?? ''),
+        ...(s?.image ? { image: String(s.image) } : {}),
+      })),
       cta: input.cta ? String(input.cta) : undefined,
       music: input.music ? String(input.music) : 'none',
       musicStyle: input.music_style ? String(input.music_style) : undefined,
+      visuals: ['auto', 'stock', 'images'].includes(input.visuals) ? input.visuals : 'auto',
+      imageStyle: input.image_style ? String(input.image_style) : undefined,
     }
     try {
       const { makeShortVideo } = await import('./shortVideo')
@@ -82,6 +100,7 @@ export function shortToolSet(opts: {
         plan,
         voice: opts.voice!,
         musicTarget: opts.musicTarget,
+        imageTarget: opts.imageTarget ?? null,
         signal,
         onStep: (text) => opts.onStep(call.id, text),
       })

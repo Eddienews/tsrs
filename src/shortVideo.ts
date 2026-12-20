@@ -1,14 +1,16 @@
 import plexBold from '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-700-normal.woff2?inline'
-import type { MediaTarget } from './media'
+import { t } from './i18n'
+import { sourceName, type MediaTarget } from './media'
 import { narrate, sceneTimes, type Word } from './narration'
 import { fileUrl, saveFiles } from './projects'
-import { creditLine, saveClip, searchStock, type Orientation, type StockClip } from './stock'
+import { creditLine, saveClip, searchStock, stockServices, type Orientation, type StockClip } from './stock'
 import type { ChatProject, Settings } from './types'
 import { findRenderer, jsonLines } from './videoRender'
 
 // Short videos made in TSRS: the model writes the scenes (what is said and
-// what is seen), TSRS narrates them with word times, finds a stock clip for
-// each, and the local server cuts the clips to the narration, mixes the music
+// what is seen), TSRS narrates them with word times, finds a stock clip or
+// has the image service draw a picture for each, and the local server cuts
+// the clips (stills slowly zoomed) to the narration, mixes the music
 // under the voice and draws captions word by word, the title and an end card
 // on top (render/short.mjs). Everything lands in the project folder.
 
@@ -19,7 +21,14 @@ export interface ShortScene {
   text: string
   // What should be seen, as a stock search in English.
   search: string
+  // What the scene's AI image should show, when the scene gets one.
+  image?: string
 }
+
+// Where each scene's picture comes from: stock clips, images made by the
+// image service chosen in Settings → Media, or 'auto' (stock when there is a
+// stock key, else images; an image also stands in when stock finds nothing).
+export type ShortVisuals = 'auto' | 'stock' | 'images'
 
 export interface ShortPlan {
   title: string
@@ -31,6 +40,9 @@ export interface ShortPlan {
   music?: string
   // What the generated music should be like.
   musicStyle?: string
+  visuals?: ShortVisuals
+  // A look shared by every AI image of the video, so the scenes match.
+  imageStyle?: string
 }
 
 export const SIZES: Record<ShortFormat, [number, number]> = { '9:16': [1080, 1920], '16:9': [1920, 1080], '1:1': [1080, 1080] }
@@ -161,6 +173,47 @@ export function chooseClip(found: StockClip[], seconds: number, used: Set<string
   return fresh.find((c) => c.duration >= seconds) ?? fresh[0]
 }
 
+// The image service asked for the video's shape when it takes a size, unless
+// the user's own options for the model already set one: Runware, ComfyUI and
+// sd-server take width and height (multiples of 64), OpenAI's GPT Image a size.
+const STILL_SIZES: Record<ShortFormat, [number, number]> = { '9:16': [768, 1344], '16:9': [1344, 768], '1:1': [1024, 1024] }
+const OPENAI_SIZES: Record<ShortFormat, string> = { '9:16': '1024x1536', '16:9': '1536x1024', '1:1': '1024x1024' }
+
+export function stillTarget(target: MediaTarget, format: ShortFormat): MediaTarget {
+  let options: Record<string, unknown> = {}
+  try {
+    const parsed = target.options.trim() ? JSON.parse(target.options) : {}
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) options = parsed
+  } catch {
+    return target
+  }
+  const [width, height] = STILL_SIZES[format]
+  if (['runware', 'comfyui', 'sdcpp'].includes(target.source) && options.width == null && options.height == null) {
+    options = { ...options, width, height }
+  } else if (target.source === 'openai' && /^gpt-image/.test(target.model) && options.size == null) {
+    options = { ...options, size: OPENAI_SIZES[format] }
+  } else {
+    return target
+  }
+  return { ...target, options: JSON.stringify(options) }
+}
+
+// Which scenes get an AI image: all of them, none, or (auto) none while there
+// is a stock key and all when there is none.
+export function wantsImages(visuals: ShortVisuals | undefined, hasStock: boolean, hasImages: boolean): boolean {
+  if (!hasImages) return false
+  if (visuals === 'images') return true
+  if (visuals === 'stock') return false
+  return !hasStock
+}
+
+export const imagePrompt = (scene: ShortScene, plan: Pick<ShortPlan, 'title' | 'imageStyle'>) =>
+  [scene.image?.trim() || scene.search?.trim() || plan.title, plan.imageStyle?.trim(), 'no text, no letters, no watermark']
+    .filter(Boolean)
+    .join('. ')
+
+const STILL_EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/png': 'png' }
+
 const slug = (text: string) =>
   text
     .normalize('NFD')
@@ -185,6 +238,8 @@ export async function makeShortVideo(job: {
   plan: ShortPlan
   voice: MediaTarget
   musicTarget: MediaTarget | null
+  // The image service of Settings → Media, for scenes drawn by AI.
+  imageTarget?: MediaTarget | null
   signal?: AbortSignal
   onStep?: (text: string) => void
 }): Promise<ShortResult> {
@@ -202,15 +257,45 @@ export async function makeShortVideo(job: {
   await saveFiles(project.path, [{ name: voiceFile, content: narration.data, encoding: 'base64' }])
   const times = sceneTimes(scenes.map((s) => s.text), narration.words, narration.duration + TAIL)
 
+  const imageTarget = job.imageTarget ? stillTarget(job.imageTarget, plan.format) : null
+  const hasStock = stockServices(settings).length > 0
+  const allImages = wantsImages(plan.visuals, hasStock, !!imageTarget)
+  if (!allImages && !hasStock) {
+    throw new Error('No key for Pexels or Pixabay and no image service: add one in Settings → Media.')
+  }
+  // A scene drawn by the image service, saved in the project.
+  const drawScene = async (i: number, scene: ShortScene) => {
+    const { generateMedia } = await import('./mediaJobs')
+    const made = await generateMedia({ settings, target: imageTarget!, kind: 'image', prompt: imagePrompt(scene, plan), signal })
+    if (!made.data) throw new Error(`The image service made no image for scene ${i + 1}.`)
+    const file = `midia/${stem}-cena-${i + 1}.${STILL_EXT[made.mime] ?? 'png'}`
+    await saveFiles(project.path, [{ name: file, content: made.data, encoding: 'base64' }])
+    const source = sourceName(imageTarget!.source, 'image')
+    return { file, credit: `- \`${file}\`: ${t('imagem feita por IA com {model} ({source})', { model: imageTarget!.model, source })}` }
+  }
+
   const used = new Set<string>()
   const clips: { file: string; duration: number }[] = []
   const credits: string[] = []
   for (const [i, scene] of scenes.entries()) {
     step(`imagens ${i + 1}/${scenes.length}`)
     const seconds = times[i].end - times[i].start
+    if (allImages) {
+      const drawn = await drawScene(i, scene)
+      clips.push({ file: drawn.file, duration: seconds })
+      credits.push(drawn.credit)
+      continue
+    }
     let clip = chooseClip(await searchStock(settings, scene.search || plan.title, ORIENTATION[plan.format], 12, signal), seconds, used)
     if (!clip && scene.search) clip = chooseClip(await searchStock(settings, plan.title, ORIENTATION[plan.format], 12, signal), seconds, used)
-    if (!clip) throw new Error(`No stock clip found for scene ${i + 1} ("${scene.search}").`)
+    if (!clip) {
+      // Stock had nothing for this scene: the image service draws it, when there is one.
+      if (!imageTarget) throw new Error(`No stock clip found for scene ${i + 1} ("${scene.search}").`)
+      const drawn = await drawScene(i, scene)
+      clips.push({ file: drawn.file, duration: seconds })
+      credits.push(drawn.credit)
+      continue
+    }
     used.add(`${clip.provider}-${clip.id}`)
     const file = await saveClip(project, clip, signal)
     clips.push({ file, duration: seconds })

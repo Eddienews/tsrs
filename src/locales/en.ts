@@ -1416,6 +1416,7 @@ export const en: Record<string, string> = {
   'Relatório': 'Report',
   'Páginas consultadas': 'Pages consulted',
   'vídeo de {who} no {service}': 'video by {who} on {service}',
+  'imagem feita por IA com {model} ({source})': 'AI image made with {model} ({source})',
   'Vídeo curto': 'Short video',
   // Continue in a fresh chat.
   'Esta conversa já ocupa {percent}% do contexto do modelo. Daqui em diante cada mensagem custa mais e o modelo tende a perder o que ficou no meio.': 'This chat already fills {percent}% of the model’s context. From here on, every message costs more and the model tends to lose what is in the middle.',
