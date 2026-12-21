@@ -5,6 +5,8 @@
 //   3. the overlay (captions, title, end card), a motion composition with a
 //      transparent background, rendered frame by frame over the clips by
 //      render.mjs, with the mixed audio brought to the loudness of the rest.
+// Scenes without files are animations the composition draws itself: there is
+// no step 1 then, and the composition is the whole picture.
 
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -83,14 +85,16 @@ function inside(project, name, what) {
 }
 
 // Renders a short video. `job`: { project, html (the overlay composition),
-// format, fps?, narration, music?, musicVolume?, scenes: [{ file, duration }],
+// format, fps?, narration, music?, musicVolume?, scenes: [{ file?, duration }],
 // out (the MP4's path), lufs? }. Files are paths inside the project.
 export async function renderShort(job, log = console.log, onFrame) {
   const [width, height] = FORMATS[job.format] ?? FORMATS['9:16']
   const fps = Number(job.fps) || 30
   if (!Array.isArray(job.scenes) || !job.scenes.length) throw new Error('A short video needs at least one scene.')
+  // Animated scenes have no clips: all of them, or none.
+  const drawn = job.scenes.every((scene) => !scene?.file)
   const scenes = job.scenes.map((scene, i) => ({
-    file: inside(job.project, scene.file, `Clip of scene ${i + 1}`),
+    file: drawn ? null : inside(job.project, scene.file, `Clip of scene ${i + 1}`),
     duration: Math.max(0.5, Number(scene.duration) || 0),
   }))
   const duration = scenes.reduce((sum, s) => sum + s.duration, 0)
@@ -100,15 +104,15 @@ export async function renderShort(job, log = console.log, onFrame) {
   const ffmpeg = ffmpegPath()
   const work = await mkdtemp(join(tmpdir(), 'tsrs-short-'))
   try {
-    log(`short: ${scenes.length} scenes, ${duration.toFixed(1)} s, ${width}x${height}`)
-    const base = join(work, 'base.mp4')
-    run(ffmpeg, baseArgs(scenes, width, height, fps, base))
+    log(`short: ${scenes.length} ${drawn ? 'animated ' : ''}scenes, ${duration.toFixed(1)} s, ${width}x${height}`)
+    const base = drawn ? null : join(work, 'base.mp4')
+    if (base) run(ffmpeg, baseArgs(scenes, width, height, fps, base))
     const audio = join(work, 'mix.wav')
     run(ffmpeg, mixArgs(narration, music, volume, duration, audio))
     const input = join(work, 'overlay.html')
     await writeFile(input, job.html)
     return await render(
-      { input, out: job.out, audio, background: base, fps, crf: 18, lufs: Number(job.lufs) || -14, online: false, onFrame },
+      { input, out: job.out, audio, ...(base ? { background: base } : {}), fps, crf: 18, lufs: Number(job.lufs) || -14, online: false, onFrame },
       log,
     )
   } finally {
