@@ -350,6 +350,26 @@ audio, each with its SHA-256; the versions of TSRS, Node, ffmpeg and the
 browser; the settings; and the video's own SHA-256. The same inputs list the
 same hashes, so a video that changed can be traced to what changed.
 
+### On an Android phone (Termux)
+
+TSRS runs on Android inside Termux (Ubuntu through `proot-distro`, with Node and
+ffmpeg), opened in the phone's Chrome at `http://localhost:5173`. A headless
+browser does not run there, so the phone's own Chrome draws the frames, driven
+through its remote debugging:
+
+```bash
+adb forward tcp:9222 localabstract:chrome_devtools_remote
+TSRS_ANDROID_CHROME=http://127.0.0.1:9222 npm run dev
+```
+
+`adb` is the one installed in Termux, connected to the phone itself (Developer
+options > Wireless debugging). Chrome has to stay on screen while a video
+renders: it draws each frame in a tab of its own, one at a time. A frame cannot
+be larger than the screen, so the screen's virtual size grows for the render
+(`adb shell wm size`) and goes back at the end; if a render is interrupted,
+`adb shell wm size reset` puts it back. Tested on a Samsung phone with 4 GB of
+memory, where a 16:9 frame takes about a quarter of a second.
+
 ## Narrated videos (video.json)
 
 A narrated video from a script file in the project folder: voice, the time of
