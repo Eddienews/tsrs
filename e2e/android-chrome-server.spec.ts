@@ -33,9 +33,10 @@ test('chooses a screen that keeps Chrome in its phone layout', async () => {
   expect(screenFor(1080, 2340, 450, 1080, 1920, undefined)).toBe('1280x2388')
   // A frame that fits needs nothing.
   expect(screenFor(1080, 2340, 450, 1080, 1080, undefined)).toBeNull()
-  // No such screen for 4K, or on a 720p phone: the screen is multiplied.
-  expect(screenFor(1080, 2340, 450, 3840, 2160, undefined)).toBe('4320x9360')
-  expect(screenFor(720, 1600, 320, 1920, 1080, undefined)).toBe('2160x4800')
+  // No such screen on a 720p phone, or for 4K: still no larger than the frame needs,
+  // with more room for the bars of the tablet layout.
+  expect(screenFor(720, 1600, 320, 1920, 1080, undefined)).toBe('2120x1640')
+  expect(screenFor(1080, 2340, 450, 3840, 2160, undefined)).toBe('4040x2966')
   expect(screenFor(1080, 2340, 450, 1920, 1080, 'multiply')).toBe('2160x4680')
 })
 
