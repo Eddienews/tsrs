@@ -1,7 +1,6 @@
 import { t } from './i18n'
 import { readerSource, type MediaTarget } from './media'
 import type { ShortFormat, ShortPlan, ShortResult } from './shortVideo'
-import { stockServices } from './stock'
 import type { ToolCall, ToolDef, ToolResult } from './stream'
 import { localTools, type ToolSet } from './tools'
 import type { ChatProject, Settings } from './types'
@@ -23,12 +22,14 @@ export const SHORT_TOOL: ToolDef = {
   description:
     'Make a short narrated video (for Reels, TikTok, Shorts, or 16:9) in the project folder: ' +
     'TSRS narrates the scenes with the chosen voice, shows a free stock clip or an AI image (made by the image ' +
-    'service in Settings) for each scene, ' +
+    "service in Settings) for each scene, or, with visuals 'motion', animates each scene itself " +
+    '(kinetic text on a moving background: no pictures, nothing to pay for), ' +
     'cuts them to the narration, adds word-by-word captions, the title, an end card and ' +
     'optional music. Write the narration in the language of the conversation, short spoken ' +
     'sentences; about 2.5 words per second (a 30 s video is about 75 words, 4 to 7 scenes). ' +
     'For each scene give a concrete visual search in English, and for AI images a picture description in ' +
-    'English. It takes a few minutes.',
+    'English. For motion give each scene a headline (2 to 6 words in the language of the narration, not the ' +
+    'narration itself), and where it fits a figure and up to 3 short points. It takes a few minutes.',
   schema: {
     type: 'object',
     properties: {
@@ -42,6 +43,9 @@ export const SHORT_TOOL: ToolDef = {
             text: { type: 'string', description: 'What the narrator says in this scene.' },
             search: { type: 'string', description: 'Stock video search in English, concrete and visual.' },
             image: { type: 'string', description: 'For an AI image: what the picture shows, in English (subject, setting, light, framing).' },
+            headline: { type: 'string', description: 'For motion: 2 to 6 words shown large in this scene.' },
+            figure: { type: 'string', description: "For motion: a big number or one emoji for this scene, such as '70%', '3x' or '☕'. A number counts up." },
+            points: { type: 'array', items: { type: 'string' }, description: 'For motion: up to 3 short lines that appear one by one.' },
           },
           required: ['text', 'search'],
         },
@@ -51,8 +55,10 @@ export const SHORT_TOOL: ToolDef = {
       music_style: { type: 'string', description: 'What the generated music should be like.' },
       visuals: {
         type: 'string',
-        enum: ['auto', 'stock', 'images'],
-        description: "'images' for AI images in every scene, 'stock' for stock clips, 'auto' (default): stock when there is a stock key, else images.",
+        enum: ['auto', 'stock', 'images', 'motion'],
+        description:
+          "'motion' for animated scenes drawn by TSRS (when the user asks for motion, animation or no images), 'images' for AI images in every scene, " +
+          "'stock' for stock clips, 'auto' (default): stock when there is a stock key, else images, else motion.",
       },
       image_style: { type: 'string', description: 'For AI images: one look for every scene (style, palette, light), so they match.' },
     },
@@ -60,7 +66,8 @@ export const SHORT_TOOL: ToolDef = {
   },
 }
 
-// The tool, when the conversation has a project folder, stock keys and a voice.
+// The tool, when there is a voice: the pictures come from stock, from the
+// image service, or are animations that need neither.
 export function shortToolSet(opts: {
   settings: Settings
   project: () => ChatProject | null | undefined | Promise<ChatProject | null | undefined>
@@ -71,8 +78,7 @@ export function shortToolSet(opts: {
   onStep: (callId: string, text: string) => void
   onDone: (result: ShortResult) => void
 }): ToolSet | null {
-  // A voice, and pictures from stock or from the image service.
-  if (!opts.voice || (!stockServices(opts.settings).length && !opts.imageTarget)) return null
+  if (!opts.voice) return null
   return localTools([SHORT_TOOL], t('Vídeo curto'), async (call: ToolCall, signal): Promise<ToolResult> => {
     const project = await opts.project()
     if (!project) return { content: 'This conversation has no project folder.', isError: true }
@@ -85,11 +91,14 @@ export function shortToolSet(opts: {
         text: String(s?.text ?? ''),
         search: String(s?.search ?? ''),
         ...(s?.image ? { image: String(s.image) } : {}),
+        ...(s?.headline ? { headline: String(s.headline) } : {}),
+        ...(s?.figure ? { figure: String(s.figure) } : {}),
+        ...(Array.isArray(s?.points) ? { points: s.points.map(String) } : {}),
       })),
       cta: input.cta ? String(input.cta) : undefined,
       music: input.music ? String(input.music) : 'none',
       musicStyle: input.music_style ? String(input.music_style) : undefined,
-      visuals: ['auto', 'stock', 'images'].includes(input.visuals) ? input.visuals : 'auto',
+      visuals: ['auto', 'stock', 'images', 'motion'].includes(input.visuals) ? input.visuals : 'auto',
       imageStyle: input.image_style ? String(input.image_style) : undefined,
     }
     try {
@@ -106,7 +115,7 @@ export function shortToolSet(opts: {
       })
       opts.onDone(result)
       return {
-        content: `Saved ${result.file} (${result.seconds} s, ${result.scenes} scenes, captions timed by ${result.timing}). Credits are in CREDITOS.md.`,
+        content: `Saved ${result.file} (${result.seconds} s, ${result.scenes} scenes, captions timed by ${result.timing}).${result.credits.length ? ' Credits are in CREDITOS.md.' : ''}`,
         isError: false,
       }
     } catch (error) {
