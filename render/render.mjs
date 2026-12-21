@@ -13,7 +13,8 @@
 // network is blocked unless --online is given, so the video does not depend on
 // what a site serves today. ffmpeg must be installed (or named in FFMPEG); the
 // browser is Playwright's Chromium, the one in CHROMIUM_PATH, or the Chrome or
-// Edge installed on the system.
+// Edge installed on the system. On Android (Termux), TSRS_ANDROID_CHROME names the phone's
+// own Chrome instead (android-chrome.mjs).
 
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -157,6 +158,8 @@ export function ffmpegPath() {
 }
 
 export async function launchBrowser() {
+  // On Android (Termux) the phone's own Chrome draws the frames: see android-chrome.mjs.
+  if (process.env.TSRS_ANDROID_CHROME) return (await import('./android-chrome.mjs')).connectAndroidChrome(process.env.TSRS_ANDROID_CHROME)
   let chromium
   try {
     ;({ chromium } = await import('@playwright/test'))
@@ -226,6 +229,8 @@ function write(stream, buffer) {
 // Each browser and its encoder take about 700 MB at 1080p, so free memory
 // caps them too.
 export function autoWorkers(frames, fps, cpus = availableParallelism(), free = freemem()) {
+  // The phone's Chrome draws one frame at a time, on its one screen.
+  if (process.env.TSRS_ANDROID_CHROME) return 1
   return Math.max(1, Math.min(8, Math.floor(cpus / 2), Math.floor(frames / (fps * 2)) || 1, Math.floor(free / (700 * 1024 * 1024))))
 }
 

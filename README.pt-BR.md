@@ -344,6 +344,26 @@ carregou, o áudio, cada um com seu SHA-256; as versões do TSRS, do Node, do
 ffmpeg e do navegador; as configurações; e o SHA-256 do próprio vídeo. As mesmas
 entradas listam os mesmos hashes, então um vídeo que mudou mostra o que mudou.
 
+### Num celular Android (Termux)
+
+O TSRS roda no Android dentro do Termux (Ubuntu pelo `proot-distro`, com Node e
+ffmpeg), aberto no Chrome do celular em `http://localhost:5173`. Um navegador
+sem janela não roda ali, então o próprio Chrome do celular desenha os quadros,
+comandado pela depuração remota:
+
+```bash
+adb forward tcp:9222 localabstract:chrome_devtools_remote
+TSRS_ANDROID_CHROME=http://127.0.0.1:9222 npm run dev
+```
+
+O `adb` é o instalado no Termux, conectado ao próprio celular (Opções do
+desenvolvedor > Depuração sem fio). O Chrome precisa ficar na tela enquanto um
+vídeo renderiza: ele desenha cada quadro numa aba própria, um de cada vez. Um
+quadro não pode ser maior que a tela, então o tamanho virtual da tela cresce
+durante o render (`adb shell wm size`) e volta no fim; se um render for
+interrompido, `adb shell wm size reset` desfaz. Testado num celular Samsung com
+4 GB de memória, onde um quadro 16:9 leva cerca de um quarto de segundo.
+
 ## Vídeos narrados (video.json)
 
 Um vídeo narrado a partir de um roteiro na pasta do projeto: voz, o tempo de
