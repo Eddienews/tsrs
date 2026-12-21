@@ -56,8 +56,14 @@ export function screenFor(w, h, density, width, height, shape = process.env.TSRS
   if (times <= 1) return null
   const even = (n) => Math.ceil(n / 2) * 2
   const [wide, tall] = [even(Math.max(w, width + 200)), even(Math.max(Math.min(w, h), height + Math.round(h * 0.2)))]
-  const snug = shape !== 'multiply' && density > 0 && (Math.min(wide, tall) * 160) / density < 600
-  return snug ? `${wide}x${tall}` : `${w * times}x${h * times}`
+  if (shape === 'multiply' || !(density > 0)) return `${w * times}x${h * times}`
+  if ((Math.min(wide, tall) * 160) / density < 600) return `${wide}x${tall}`
+  // No screen keeps the phone layout (a 720p phone and a 1080p frame): Chrome will rebuild
+  // its window whatever the size, so the screen is still made no larger than needed, with
+  // room for the tab strip and the taskbar the tablet layout adds. A multiple of the screen
+  // would be three times the pixels, and as much slower.
+  const roomy = even(tall + Math.round((120 * density) / 160))
+  return wide * roomy < w * times * h * times ? `${wide}x${roomy}` : `${w * times}x${h * times}`
 }
 
 // Makes the screen large enough for the frame. True when it was enlarged.
