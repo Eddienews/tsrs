@@ -20,6 +20,9 @@ const browser = process.env.CHROMIUM_PATH
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
+  // One worker per core: the default (half the cores) runs a 2-core machine one
+  // test at a time. More than one per core starves the browsers and tests time out.
+  workers: '100%',
   forbidOnly: !!process.env.CI,
   reporter: process.env.CI ? 'github' : 'list',
   use: {
