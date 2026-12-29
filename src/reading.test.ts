@@ -29,6 +29,9 @@ test('a line that comes in word by word is one line', () => {
   // Leaving word by word adds no line of its own.
   const left = [...steps(20), { t: 2.4, lines: [[1, 'clique em links']] }, { t: 2.5, lines: [[1, 'em links']] }]
   expect(stretches(left).map((s: { text: string }) => s.text)).toEqual(['Nunca clique em links'])
+  // Most of it away for seconds, then back: two short appearances, not a long one.
+  const back = Array.from({ length: 61 }, (_, i) => ({ t: i / 10, lines: [[1, i < 5 || i > 58 ? lines[3] : 'Nunca']] }))
+  expect(quickTexts(stretches(back))).toHaveLength(2)
 })
 
 test('a sound lands on its word and is mixed over the narration', () => {

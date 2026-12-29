@@ -102,6 +102,8 @@ export function stretches(steps) {
     for (const [id, text] of lines) {
       const item = open.get(id)
       if (item?.text === text) {
+        // Back after some of its words were away for longer than a blink.
+        if (t - item.to > 0.5) (seen.push({ ...item }), (item.from = t))
         item.to = t + STEP
         continue
       }
