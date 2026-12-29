@@ -10,13 +10,17 @@
 //                 time of every word (Whisper on this computer, or the pauses),
 //                 written to video/<name>/timing.lock.json;
 //   4. mix        the narration over the music, the music lowered while the
-//                 voice speaks;
+//                 voice speaks, and the sounds of `sounds`, each on a word:
+//                 { file, scene, word, nth, shift, volume in dB };
 //   5. render     the composition, given the timeline (NWLab.word in the page),
 //                 at the narration's length, with captions if asked; the
 //                 browsers capture side by side; a manifest goes beside;
 //   6. vertical   a 9:16 copy with the captions below the video, if asked.
 //
-//   npm run video -- <project folder> [video.json] [--check] [--yes]
+//   npm run video -- <project folder> [video.json] [--check] [--reading] [--yes]
+//
+// Before rendering, a warning names each written line that leaves the screen
+// before it can be read (reading.mjs). --reading stops there, with no video.
 //
 // `check` reads everything and says what is missing or wrong, and what `run`
 // would make and spend, without making anything.
@@ -31,7 +35,8 @@ import { projectFile } from '../server/projects.mjs'
 import { buildCues, captionChars, captionStyle } from './captions.mjs'
 import { readManifest, sha256File } from './manifest.mjs'
 import { motionSettings } from './motion.mjs'
-import { ffmpegPath, freeName, render } from './render.mjs'
+import { describeQuick, quickTexts, readingTimes } from './reading.mjs'
+import { ffmpegPath, freeName, render, withPage } from './render.mjs'
 import { makeVertical, overlayCaptions } from './vertical.mjs'
 import { audioDuration, fold, scriptWords, wordTimings } from './words.mjs'
 
@@ -125,6 +130,13 @@ export async function checkVideo(project, spec, { env = process.env } = {}) {
     if (generate.length && !env.RUNWARE_API_KEY) problems.push('RUNWARE_API_KEY is not set where TSRS runs: needed to make the voice.')
   }
   if (spec.music?.file) need(existsSync(projectFile(project, String(spec.music.file)) ?? ''), `music.file: ${spec.music.file} is not in the project.`)
+  for (const [i, s] of (Array.isArray(spec.sounds) ? spec.sounds : []).entries()) {
+    need(existsSync(projectFile(project, String(s?.file ?? '')) ?? ''), `sounds[${i}].file: ${s?.file} is not in the project.`)
+    const scene = scenes.find((x) => x?.id === s?.scene)
+    need(!!scene, `sounds[${i}].scene: "${s?.scene}" names no scene.`)
+    if (scene && s.word !== undefined)
+      need(scriptWords(scene.text).filter((w) => fold(w) === fold(s.word)).length >= Number(s.nth ?? 1), `sounds[${i}].word: "${s.word}" is not said in scene "${s.scene}".`)
+  }
   if (spec.words !== undefined) need(['whisper', 'pauses'].includes(spec.words), 'words: "whisper" or "pauses".')
 
   // The page's NWLab.word('scene', 'word') must name scenes and words the script has.
@@ -215,7 +227,7 @@ function run(command, args) {
 
 // The narration lines placed on the timeline, the music under them, lowered
 // while the voice speaks. Loudness is set later by the renderer.
-export function mixArgs(lines, total, music, out) {
+export function mixArgs(lines, total, music, out, sounds = []) {
   const args = ['-hide_banner', '-loglevel', 'error', '-y']
   const parts = []
   lines.forEach((l, i) => {
@@ -234,10 +246,26 @@ export function mixArgs(lines, total, music, out) {
     )
     if (music.duck === false) parts.push('[bed]anull[under]')
     else parts.push('[bed][key]sidechaincompress=threshold=0.02:ratio=5:attack=25:release=450[under]')
-    parts.push('[vo][under]amix=inputs=2:normalize=0:duration=first[out]')
-  } else parts.push('[voice]anull[out]')
+    parts.push('[vo][under]amix=inputs=2:normalize=0:duration=first[bus]')
+  } else parts.push('[voice]anull[bus]')
+  const first = n + (music ? 1 : 0)
+  sounds.forEach((s, i) => {
+    args.push('-i', s.file)
+    parts.push(`[${first + i}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${Number(s.volume ?? 0)}dB,adelay=${Math.round(Math.max(0, s.start) * 1000)}:all=1[s${i}]`)
+  })
+  if (sounds.length) parts.push(`[bus]${sounds.map((_, i) => `[s${i}]`).join('')}amix=inputs=${sounds.length + 1}:normalize=0:duration=first:dropout_transition=0[out]`)
+  else parts.push('[bus]anull[out]')
   args.push('-filter_complex', parts.join(';'), '-map', '[out]', '-ar', '48000', '-c:a', 'aac', '-b:a', '192k', out)
   return args
+}
+
+// When each sound plays: on its word, or at the start of its scene.
+export function placeSounds(sounds, scenes) {
+  return (sounds ?? []).map((s) => {
+    const scene = scenes.find((x) => x.id === s.scene)
+    const said = s.word === undefined ? null : scene.words.filter((w) => fold(w.w) === fold(s.word))[Number(s.nth ?? 1) - 1]
+    return { ...s, start: round((said?.t ?? scene.start) + Number(s.shift ?? 0)) }
+  })
 }
 
 // Scenes one after another: lead, then each line and its gap, then the tail.
@@ -255,7 +283,7 @@ export function layout(durations, scenes, timing) {
 
 const round = (x) => Math.round(x * 1000) / 1000
 
-export async function runVideo(project, spec, { yes = false, log = console.log, env = process.env, onFrame, workers, fetchImpl, specPath = null } = {}) {
+export async function runVideo(project, spec, { yes = false, reading = false, log = console.log, env = process.env, onFrame, workers, fetchImpl, specPath = null } = {}) {
   const report = await checkVideo(project, spec, { env })
   if (!report.ok) throw new VideoError('invalid', describeCheck(report), report)
   if (report.plan.generate.length && !yes)
@@ -317,12 +345,24 @@ export async function runVideo(project, spec, { yes = false, log = console.log, 
   // 4. mix
   const mixed = join(work, 'audio.m4a')
   const music = spec.music?.file ? { ...spec.music, file: file(project, spec.music.file) } : null
-  run(ffmpeg, mixArgs(lines.map((l, i) => ({ file: l.audio, start: placed.scenes[i].start })), placed.total, music, mixed))
+  const sounds = placeSounds(spec.sounds, timeline.scenes).map((s) => ({ ...s, file: file(project, s.file) }))
+  run(ffmpeg, mixArgs(lines.map((l, i) => ({ file: l.audio, start: placed.scenes[i].start })), placed.total, music, mixed, sounds))
 
   // 5. render
   const composition = file(project, spec.composition)
   const settings = motionSettings(await readFile(composition, 'utf8'))
   const words = timeline.scenes.flatMap((s) => s.words)
+  // Only a warning: when the check itself fails, the video is still made.
+  const quick = await withPage(composition, { duration: placed.total, data: { timeline } }, (tab) => readingTimes(tab, placed.total)).then(
+    (seen) => quickTexts(seen, words),
+    (error) => {
+      if (reading) throw error
+      log(`The reading check could not run (${error.message.split('\n')[0]}); the video goes on without it.`)
+      return []
+    },
+  )
+  for (const q of quick) log(`warning: ${describeQuick(q)}`)
+  if (reading) return { quick, timing: lock, total: placed.total, words: timeline.words, made: report.plan.generate }
   const style = typeof spec.captions === 'object' ? spec.captions : {}
   const captions = spec.captions
     ? { cues: buildCues(words, { maxChars: style.maxChars ?? captionChars(settings.width, settings.height) }), style: captionStyle(settings.width, settings.height, style) }
@@ -382,7 +422,7 @@ if (invoked) {
   const flags = new Set(argv.filter((a) => a.startsWith('--')))
   const [folder, specName = SPEC_FILE] = argv.filter((a) => !a.startsWith('--'))
   if (!folder || flags.has('--help')) {
-    console.log('Usage: npm run video -- <project folder> [video.json] [--check] [--yes]')
+    console.log('Usage: npm run video -- <project folder> [video.json] [--check] [--reading] [--yes]')
     process.exit(folder ? 0 : 1)
   }
   const project = isAbsolute(folder) ? folder : resolve(folder)
@@ -393,7 +433,11 @@ if (invoked) {
       console.log(describeCheck(report))
       process.exit(report.ok ? 0 : 2)
     }
-    const result = await runVideo(project, spec, { yes: flags.has('--yes'), specPath: path })
+    const result = await runVideo(project, spec, { yes: flags.has('--yes'), reading: flags.has('--reading'), specPath: path })
+    if (flags.has('--reading')) {
+      console.log(result.quick.length ? `${result.quick.length} line(s) too quick to read.` : 'Every line can be read.')
+      process.exit(0)
+    }
     console.log(`Done: ${relative(project, result.video)}${result.vertical ? ` and ${relative(project, result.vertical)}` : ''}`)
   } catch (error) {
     console.error(`video: ${error.message}`)

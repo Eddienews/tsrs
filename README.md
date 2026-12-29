@@ -410,13 +410,19 @@ tsrs video run formulario-seguro --yes
    the `whisper-base_timestamped` model, downloaded once into `modelos/`), laid
    onto the script's own words even where it mishears; without it, or with
    `"words": "pauses"`, the words follow the pauses of the voice. All of it is
-   written to `video/<name>/timing.lock.json`.
-3. **Mix.** The narration over the music, lowered while the voice speaks.
+   written to `video/<name>/timing.lock.json`. What Whisper heard is kept, and it
+   listens again only to lines whose audio changed.
+3. **Mix.** The narration over the music, lowered while the voice speaks. `sounds`
+   puts short effects on words: `{ "file", "scene", "word", "nth", "shift",
+   "volume" }` (dB).
 4. **Render.** The composition at the narration's length, with the timeline in
    the page: `NWLab.timeline` (scenes with `start`, `dur`, `text`, `words`) and
    `NWLab.word('scene', 'word', nth, shift)`, the second at which the voice says
    that word. `--check` warns when the page waits for a word the script does
    not say.
+   Before rendering, a warning names each written line that leaves the screen
+   before it can be read; `--reading` shows only that, without making a video.
+   `data-read="skip"` leaves out the furniture of a drawn screen.
 5. **Captions** (`"captions": true` or a style: `size`, `color`, `accent`,
    `band`, `font`, `position`): one line at a time, the word being said in the
    accent color, drawn by the runtime (no libass needed).

@@ -225,13 +225,14 @@ function write(stream, buffer) {
 }
 
 // How many browsers capture frames side by side: about half the processor
-// threads, at most 8, and never more than one per two seconds of video.
+// threads (both of them on a two-thread computer), at most 8, and never more
+// than one per two seconds of video.
 // Each browser and its encoder take about 700 MB at 1080p, so free memory
 // caps them too.
 export function autoWorkers(frames, fps, cpus = availableParallelism(), free = freemem()) {
   // The phone's Chrome draws one frame at a time, on its one screen.
   if (process.env.TSRS_ANDROID_CHROME) return 1
-  return Math.max(1, Math.min(8, Math.floor(cpus / 2), Math.floor(frames / (fps * 2)) || 1, Math.floor(free / (700 * 1024 * 1024))))
+  return Math.max(1, Math.min(8, Math.max(Math.min(2, cpus), Math.floor(cpus / 2)), Math.floor(frames / (fps * 2)) || 1, Math.floor(free / (700 * 1024 * 1024))))
 }
 
 // The frames [from, to) of the video, cut into `count` runs of nearly the same length.
@@ -249,6 +250,32 @@ function waitFor(child, what) {
     child.on('error', fail)
     child.on('close', (status) => (status === 0 ? ok() : fail(new Error(`${what} failed:\n${errors.slice(-2000)}`))))
   })
+}
+
+// The composition opened as the renderer opens it, for a look that makes no video.
+export async function withPage(input, { duration, data } = {}, look) {
+  const code = await readFile(input, 'utf8')
+  const settings = motionSettings(code)
+  if (Number(duration) > 0) settings.duration = Number(duration)
+  const server = await serve(insertHead(code, motionHead(code, RUNTIME_PATH, { duration: settings.duration, data })), dirname(input))
+  const origin = `http://127.0.0.1:${server.address().port}`
+  try {
+    const browser = await launchBrowser()
+    try {
+      const tab = await browser.newPage({ viewport: { width: settings.width, height: settings.height }, deviceScaleFactor: 1 })
+      await tab.route('**/*', (route) => {
+        const url = route.request().url()
+        return url.startsWith(origin + '/') || url.startsWith('data:') || url.startsWith('blob:') ? route.continue() : route.abort('blockedbyclient')
+      })
+      await tab.goto(origin + '/', { waitUntil: 'load' })
+      await tab.evaluate(() => window.NWLab.boot())
+      return await look(tab, settings)
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    server.close()
+  }
 }
 
 // One run of frames, captured by its own browser and encoded to its own file.
