@@ -42,7 +42,7 @@ function readable() {
     for (let x = e; x; x = x.parentElement) o *= Number(getComputedStyle(x).opacity)
     return o
   }
-  const shown = (node, e, block) => {
+  const shown = (node, e) => {
     if (getComputedStyle(e).visibility !== 'visible' || opacity(e) < 0.6) return false
     const range = document.createRange()
     range.selectNodeContents(node)
@@ -51,7 +51,7 @@ function readable() {
     // Covered when something else is on top at every point tried.
     return [0.1, 0.5, 0.9].some((k) => {
       const top = document.elementsFromPoint(r.left + r.width * k, r.top + r.height / 2).find((x) => opacity(x) >= 0.5)
-      return !top || block.contains(top) || top.contains(e)
+      return !top || e.contains(top) || top.contains(e)
     })
   }
   // Words set apart by a margin, with no space between their tags.
@@ -70,7 +70,7 @@ function readable() {
     if (!lines.has(block)) lines.set(block, { text: '', last: null })
     const line = lines.get(block)
     if (node.nodeType === 1 || !node.data.trim()) line.text += ' '
-    else if (shown(node, e, block)) {
+    else if (shown(node, e)) {
       line.text += (apart(line.last, e, block) ? ' ' : '') + node.data
       line.last = e
     }

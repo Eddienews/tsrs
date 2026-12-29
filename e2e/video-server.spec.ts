@@ -176,10 +176,12 @@ test('reads a sentence animated word by word as one line', async () => {
 <style>body{margin:0;font:24px sans-serif}h1,p{margin:20px;font-size:24px}#b span{display:inline-block;margin-right:8px}</style></head><body>
 <h1 id="a"><span>Never</span> <span>click</span> <span>strange</span> <span>links</span></h1>
 <h1 id="b"><span>Always</span><span>check</span><span>the</span><span>address</span></h1>
+<h1 id="e" style="position:relative"><span>This gets covered soon</span><i style="position:absolute;inset:0;background:#fff"></i></h1>
 <p id="c">Read <b>this one</b> with<br>all the time</p>
 <h1 id="d" data-read="skip"><span>Only</span> <span>a</span> <span>drawn</span> <span>button</span></h1>
 <script>
 NWLab.onSeek((t) => {
+  document.querySelector('#e i').style.opacity = t < 1 ? 0 : 1
   for (const id of ['a', 'b', 'd'])
     document.querySelectorAll('#' + id + ' span').forEach((w, i) => { w.style.opacity = t >= 1 + i * 0.1 && t < 2 ? 1 : 0 })
 })
@@ -187,5 +189,5 @@ NWLab.onSeek((t) => {
   const seen = await withPage(page, {}, (tab: any) => readingTimes(tab, 5))
   const texts = seen.map((s: { text: string }) => s.text)
   expect(texts).toContain('Read this one with all the time')
-  expect(quickTexts(seen).map((q: { text: string }) => q.text).sort()).toEqual(['Always check the address', 'Never click strange links'])
+  expect(quickTexts(seen).map((q: { text: string }) => q.text).sort()).toEqual(['Always check the address', 'Never click strange links', 'This gets covered soon'])
 })
