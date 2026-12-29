@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { buildCues } from '../render/captions.mjs'
-import { render, splitFrames, autoWorkers } from '../render/render.mjs'
+import { quickTexts, readingTimes } from '../render/reading.mjs'
+import { render, splitFrames, autoWorkers, withPage } from '../render/render.mjs'
 import { checkVideo, layout, mixArgs, runVideo } from '../render/video.mjs'
 import { alignWords, parseSilences, proportionalWords } from '../render/words.mjs'
 
@@ -166,4 +167,25 @@ test('makes a narrated video from video.json: timing, mix, captions, 9:16 and th
   expect((await checkVideo(dir, runware, { env })).plan.generate).toEqual([])
   const changed = { ...runware, scenes: [runware.scenes[0], { ...runware.scenes[1], text: 'Quatro. Cinco sete.' }] }
   expect((await checkVideo(dir, changed, { env })).plan.generate).toEqual(['b'])
+})
+
+test('reads a sentence animated word by word as one line', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tsrs-reading-'))
+  const page = join(dir, 'c.html')
+  await writeFile(page, `<!doctype html><html><head><meta name="nwlab:size" content="640x360"><meta name="nwlab:duration" content="5">
+<style>body{margin:0;font:24px sans-serif}h1,p{margin:20px;font-size:24px}#b span{display:inline-block;margin-right:8px}</style></head><body>
+<h1 id="a"><span>Never</span> <span>click</span> <span>strange</span> <span>links</span></h1>
+<h1 id="b"><span>Always</span><span>check</span><span>the</span><span>address</span></h1>
+<p id="c">Read <b>this one</b> with<br>all the time</p>
+<h1 id="d" data-read="skip"><span>Only</span> <span>a</span> <span>drawn</span> <span>button</span></h1>
+<script>
+NWLab.onSeek((t) => {
+  for (const id of ['a', 'b', 'd'])
+    document.querySelectorAll('#' + id + ' span').forEach((w, i) => { w.style.opacity = t >= 1 + i * 0.1 && t < 2 ? 1 : 0 })
+})
+</script></body></html>`)
+  const seen = await withPage(page, {}, (tab: any) => readingTimes(tab, 5))
+  const texts = seen.map((s: { text: string }) => s.text)
+  expect(texts).toContain('Read this one with all the time')
+  expect(quickTexts(seen).map((q: { text: string }) => q.text).sort()).toEqual(['Always check the address', 'Never click strange links'])
 })

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 // @ts-expect-error plain JavaScript, no types
-import { quickTexts } from '../render/reading.mjs'
+import { quickTexts, stretches } from '../render/reading.mjs'
 // @ts-expect-error plain JavaScript, no types
 import { mixArgs, placeSounds } from '../render/video.mjs'
 // @ts-expect-error plain JavaScript, no types
@@ -18,6 +18,17 @@ test('names the lines that leave too soon, not the labels nor what the voice say
     { text: 'Leva poucos minutos', from: 1, to: 4 },
   ]
   expect(quickTexts(seen, said).map((q: { text: string }) => q.text)).toEqual(['Nunca entre por um link'])
+})
+
+test('a line that comes in word by word is one line', () => {
+  const lines = ['Nunca', 'Nunca clique', 'Nunca clique em', 'Nunca clique em links']
+  const steps = (stay: number) =>
+    Array.from({ length: 4 + stay }, (_, i) => ({ t: i / 10, lines: [[1, lines[Math.min(i, 3)]]] }))
+  expect(quickTexts(stretches(steps(4))).map((q: { text: string }) => q.text)).toEqual(['Nunca clique em links'])
+  expect(quickTexts(stretches(steps(20)))).toEqual([])
+  // Leaving word by word adds no line of its own.
+  const left = [...steps(20), { t: 2.4, lines: [[1, 'clique em links']] }, { t: 2.5, lines: [[1, 'em links']] }]
+  expect(stretches(left).map((s: { text: string }) => s.text)).toEqual(['Nunca clique em links'])
 })
 
 test('a sound lands on its word and is mixed over the narration', () => {

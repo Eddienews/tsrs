@@ -32,7 +32,9 @@ export function describeQuick(q) {
   return `quick text at ${at} (${q.shown.toFixed(1)} s on screen, needs about ${q.needs.toFixed(1)} s): "${q.text}"`
 }
 
-// Runs in the page: the lines readable right now, as [id, text].
+// Runs in the page: the lines readable right now, as [id, text]. A line is the
+// block that holds the text, whatever <span>s (one per word, for an animation)
+// are in it; only the parts already on screen are in its text.
 function readable() {
   const ids = (window.__reading ??= { map: new WeakMap(), n: 0 })
   const opacity = (e) => {
@@ -40,43 +42,94 @@ function readable() {
     for (let x = e; x; x = x.parentElement) o *= Number(getComputedStyle(x).opacity)
     return o
   }
-  const out = []
-  for (const e of document.body.querySelectorAll('*')) {
-    if (e.closest('script,style,[data-read="skip"]')) continue
-    // The block that holds the text, not each <br> or <span> in it.
-    if (![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) continue
-    const text = e.innerText?.replace(/\s+/g, ' ').trim()
-    if (!text || getComputedStyle(e).visibility !== 'visible' || opacity(e) < 0.6) continue
+  const shown = (node, e, block) => {
+    if (getComputedStyle(e).visibility !== 'visible' || opacity(e) < 0.6) return false
     const range = document.createRange()
-    range.selectNodeContents(e)
+    range.selectNodeContents(node)
     const r = range.getBoundingClientRect()
-    if (!r.width || r.left < -2 || r.top < -2 || r.right > innerWidth + 2 || r.bottom > innerHeight + 2) continue
+    if (!r.width || r.left < -2 || r.top < -2 || r.right > innerWidth + 2 || r.bottom > innerHeight + 2) return false
     // Covered when something else is on top at every point tried.
-    const clear = [0.1, 0.5, 0.9].some((k) => {
+    return [0.1, 0.5, 0.9].some((k) => {
       const top = document.elementsFromPoint(r.left + r.width * k, r.top + r.height / 2).find((x) => opacity(x) >= 0.5)
-      return !top || top === e || e.contains(top) || top.contains(e)
+      return !top || block.contains(top) || top.contains(e)
     })
-    if (!clear) continue
-    if (!ids.map.has(e)) ids.map.set(e, ++ids.n)
-    out.push([ids.map.get(e), text])
+  }
+  // Words set apart by a margin, with no space between their tags.
+  const apart = (a, b, block) =>
+    a && a !== b && a !== block && b !== block && a.offsetParent === b.offsetParent &&
+    (b.offsetTop >= a.offsetTop + a.offsetHeight / 2 || b.offsetLeft - a.offsetLeft - a.offsetWidth > parseFloat(getComputedStyle(b).fontSize) * 0.15)
+  const lines = new Map()
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  while (walker.nextNode()) {
+    const node = walker.currentNode
+    if (node.nodeType === 1 && node.tagName !== 'BR') continue
+    const e = node.parentElement
+    if (e.closest('script,style,[data-read="skip"]')) continue
+    let block = e
+    while (block !== document.body && /^(inline|contents)/.test(getComputedStyle(block).display)) block = block.parentElement
+    if (!lines.has(block)) lines.set(block, { text: '', last: null })
+    const line = lines.get(block)
+    if (node.nodeType === 1 || !node.data.trim()) line.text += ' '
+    else if (shown(node, e, block)) {
+      line.text += (apart(line.last, e, block) ? ' ' : '') + node.data
+      line.last = e
+    }
+  }
+  const out = []
+  for (const [block, line] of lines) {
+    const text = line.text.replace(/\s+/g, ' ').trim()
+    if (!text) continue
+    if (!ids.map.has(block)) ids.map.set(block, ++ids.n)
+    out.push([ids.map.get(block), text])
   }
   return out
 }
 
-// Walks an open page (NWLab booted) and returns the stretches of every line.
-export async function readingTimes(tab, duration) {
+// The words of `part`, in order, are all in `whole`.
+function within(part, whole) {
+  let i = 0
+  for (const w of whole) if (w === part[i]) i++
+  return i === part.length
+}
+
+// The stretches of every line, from what was readable at each step:
+// [{ t, lines: [[id, text]] }]. A line that comes in word by word is one line:
+// its time starts over with each word, less the time to read the words before it.
+export function stretches(steps) {
   const open = new Map()
   const seen = []
+  for (const { t, lines } of steps) {
+    for (const [id, text] of lines) {
+      const item = open.get(id)
+      if (item?.text === text) {
+        item.to = t + STEP
+        continue
+      }
+      const now = list(text)
+      const had = item ? list(item.text) : []
+      if (item && t - item.to <= 0.5 && now.length > had.length && within(had, now)) {
+        Object.assign(item, { text, from: Math.max(item.from, t - 0.25 * had.length), to: t + STEP })
+        continue
+      }
+      // Leaving word by word: the line ended when its first word left.
+      if (item && now.length < had.length && within(now, had)) continue
+      if (item) seen.push(item)
+      open.set(id, { text, from: t, to: t + STEP })
+    }
+    // A blink (two scenes crossing) does not end a line's time on screen.
+    const here = new Set(lines.map(([id]) => id))
+    for (const [id, item] of open) if (!here.has(id) && t - item.to > 0.5) (seen.push(item), open.delete(id))
+  }
+  return [...seen, ...open.values()]
+}
+
+// Walks an open page (NWLab booted) and returns the stretches of every line.
+export async function readingTimes(tab, duration) {
+  const steps = []
   for (let i = 0; i * STEP < duration; i++) {
     const t = i * STEP
     await tab.evaluate((s) => window.NWLab.seek(s), t)
-    const now = new Map((await tab.evaluate(readable)).map(([id, text]) => [`${id}|${text}`, text]))
-    // A blink (two scenes crossing) does not end a line's time on screen.
-    for (const [key, item] of open) if (!now.has(key) && t - item.to > 0.5) (seen.push(item), open.delete(key))
-    for (const [key, text] of now) {
-      if (open.has(key)) open.get(key).to = t + STEP
-      else open.set(key, { text, from: t, to: t + STEP })
-    }
+    steps.push({ t, lines: await tab.evaluate(readable) })
   }
-  return [...seen, ...open.values()]
+  return stretches(steps)
 }
