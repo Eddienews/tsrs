@@ -12,6 +12,8 @@
 // the start of the audio file.
 
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { readFile, writeFile } from 'node:fs/promises'
 
 export function fold(text) {
   return String(text)
@@ -228,14 +230,39 @@ export function alignWords(text, recognized) {
   return out
 }
 
+const heardKey = async (audio, { model = '', language = '' }) =>
+  createHash('sha256').update(await readFile(audio)).update(JSON.stringify([model, language])).digest('hex')
+
+async function readHeard(audio, key) {
+  try {
+    const kept = JSON.parse(await readFile(`${audio}.words.json`, 'utf8'))
+    return kept.key === key && kept.heard?.length ? kept.heard : null
+  } catch {
+    return null
+  }
+}
+
 // The words of each narration file: [{ text, audio }] → [{ words, source, duration }].
 // `whisper` is { model, language } to try Whisper first, or false.
-export async function wordTimings(lines, { ffmpeg = 'ffmpeg', whisper = false, log = () => {} } = {}) {
+//
+// What Whisper heard is kept beside each audio file (<file>.words.json) and used
+// again while the audio, the model and the language are the same.
+export async function wordTimings(lines, { ffmpeg = 'ffmpeg', whisper = false, log = () => {}, transcribe } = {}) {
   let heard = null
   if (whisper) {
     try {
-      const { transcribeWords } = await import('./whisper.mjs')
-      heard = await transcribeWords(lines.map((l) => l.audio), { ...whisper, ffmpeg, log })
+      const keys = await Promise.all(lines.map((l) => heardKey(l.audio, whisper)))
+      heard = await Promise.all(lines.map((l, i) => readHeard(l.audio, keys[i])))
+      const missing = lines.map((_, i) => i).filter((i) => !heard[i])
+      if (missing.length < lines.length) log(`words: ${lines.length - missing.length} line(s) already heard`)
+      if (missing.length) {
+        const listen = transcribe ?? (await import('./whisper.mjs')).transcribeWords
+        const fresh = await listen(missing.map((i) => lines[i].audio), { ...whisper, ffmpeg, log })
+        for (const [k, i] of missing.entries()) {
+          heard[i] = fresh[k]
+          if (fresh[k]?.length) await writeFile(`${lines[i].audio}.words.json`, JSON.stringify({ key: keys[i], heard: fresh[k] }))
+        }
+      }
     } catch (error) {
       log(`Whisper could not run (${error.message.split('\n')[0]}); the words follow the pauses instead.`)
       heard = null

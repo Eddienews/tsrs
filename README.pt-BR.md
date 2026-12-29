@@ -404,13 +404,18 @@ tsrs video run formulario-seguro --yes
    modelo `whisper-base_timestamped`, baixado uma vez para `modelos/`), aplicado
    às palavras do próprio roteiro mesmo quando ele entende errado; sem ele, ou
    com `"words": "pauses"`, as palavras seguem as pausas da voz. Tudo vai para
-   `video/<nome>/timing.lock.json`.
-3. **Mixagem.** A narração sobre a música, que abaixa quando a voz fala.
+   `video/<nome>/timing.lock.json`. O que o Whisper ouviu fica guardado, e ele só
+   ouve de novo as falas cujo áudio mudou.
+3. **Mixagem.** A narração sobre a música, que abaixa quando a voz fala. `sounds`
+   põe efeitos curtos em palavras: `{ "file", "scene", "word", "nth", "shift",
+   "volume" }` (dB).
 4. **Render.** A composição na duração da narração, com a linha do tempo na
    página: `NWLab.timeline` (cenas com `start`, `dur`, `text`, `words`) e
    `NWLab.word('cena', 'palavra', n, desvio)`, o segundo em que a voz diz aquela
    palavra. O `--check` avisa quando a página espera uma palavra que o roteiro
-   não diz.
+   não diz. Antes de renderizar, um aviso aponta cada texto que sai da tela antes
+   de dar tempo de ler; `--reading` mostra só isso, sem fazer vídeo.
+   `data-read="skip"` deixa de fora os detalhes de uma tela desenhada.
 5. **Legendas** (`"captions": true` ou um estilo: `size`, `color`, `accent`,
    `band`, `font`, `position`): uma linha por vez, a palavra falada na cor de
    destaque, desenhadas pelo runtime (não precisa de libass).
