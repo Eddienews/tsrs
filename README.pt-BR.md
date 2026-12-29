@@ -141,6 +141,10 @@ de pacotes) e do Chrome, do Edge ou do Chromium do Playwright.
   (Pexels, Pixabay) ou uma imagem feita por IA pelo seu serviço de imagem (Runware,
   OpenAI, Gemini, ComfyUI…), corta na voz (imagens com um zoom lento), põe legendas palavra a palavra, título, cartão final
   e música por baixo da voz, e salva o MP4 com um `CREDITOS.md` na pasta do projeto.
+  Peça em **motion** (ou não tenha chave de banco de vídeos nem serviço de imagem)
+  e as cenas são animações que o próprio TSRS desenha: um título, um número que
+  conta até o valor ou um emoji, e pontos que entram um a um, sobre um fundo em
+  movimento. Para isso basta uma voz.
 - **Ferramentas de design** para as páginas que a conversa faz: o modelo busca
   imagens reais e de licença aberta do assunto (Openverse, Wikimedia Commons, Art
   Institute of Chicago, Met; sem chave), salva em `imagens/` com os créditos em

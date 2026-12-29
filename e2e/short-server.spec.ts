@@ -91,6 +91,29 @@ test('renders a short video: clips, overlay on top and mixed audio', async () =>
   expect(Math.min(...colour(out, 0.5, '1080:150:0:20'))).toBeGreaterThan(220)
   expect(colour(out, 2.5, '1080:150:0:20')[2]).toBeLessThan(80)
 
+  // Animated scenes have no clips: the composition is the whole picture, here red under the white bar.
+  const drawn = join(project, 'videos', 'animado.mp4')
+  await renderShort(
+    {
+      project,
+      html: html.replace('background:transparent', 'background:#c00000'),
+      format: '9:16',
+      fps: 10,
+      narration: 'midia/voz.mp3',
+      scenes: [{ duration: 1.5 }, { duration: 1.5 }],
+      out: drawn,
+    },
+    () => {},
+  )
+  const [red, green, blue] = colour(drawn, 1.2, '1080:1500:0:400')
+  expect(red).toBeGreaterThan(150)
+  expect(Math.max(green, blue)).toBeLessThan(60)
+  expect(Math.min(...colour(drawn, 0.5, '1080:150:0:20'))).toBeGreaterThan(220)
+  // Clips for some scenes only is a mistake, not a mix.
+  await expect(
+    renderShort({ project, html, narration: 'midia/voz.mp3', scenes: [{ file: 'midia/stock/azul.mp4', duration: 1 }, { duration: 1 }], out }),
+  ).rejects.toThrow('Clip of scene 2 not found in the project')
+
   await expect(
     renderShort({ project, html, narration: '../fora.mp3', scenes: [{ file: 'midia/stock/azul.mp4', duration: 1 }], out }),
   ).rejects.toThrow('Narration not found in the project')

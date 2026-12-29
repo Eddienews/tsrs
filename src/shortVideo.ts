@@ -12,7 +12,9 @@ import { findRenderer, jsonLines } from './videoRender'
 // has the image service draw a picture for each, and the local server cuts
 // the clips (stills slowly zoomed) to the narration, mixes the music
 // under the voice and draws captions word by word, the title and an end card
-// on top (render/short.mjs). Everything lands in the project folder.
+// on top (render/short.mjs). Or no pictures at all ('motion'): each scene is
+// an animation TSRS draws from a headline, a figure and a few points, which
+// needs no stock key and no image service. Everything lands in the project folder.
 
 export type ShortFormat = '9:16' | '16:9' | '1:1'
 
@@ -23,12 +25,18 @@ export interface ShortScene {
   search: string
   // What the scene's AI image should show, when the scene gets one.
   image?: string
+  // For an animated scene: a few words on screen, a big number or emoji, short points.
+  headline?: string
+  figure?: string
+  points?: string[]
 }
 
 // Where each scene's picture comes from: stock clips, images made by the
 // image service chosen in Settings → Media, or 'auto' (stock when there is a
 // stock key, else images; an image also stands in when stock finds nothing).
-export type ShortVisuals = 'auto' | 'stock' | 'images'
+// 'motion' draws every scene as an animation instead, as 'auto' does when
+// there is neither a stock key nor an image service.
+export type ShortVisuals = 'auto' | 'stock' | 'images' | 'motion'
 
 export interface ShortPlan {
   title: string
@@ -81,17 +89,170 @@ export function captionGroups(words: Word[], maxChars = 22, maxWords = 4): Capti
   return groups
 }
 
+// An animated scene: when it shows and what it says.
+export interface MotionScene {
+  start: number
+  end: number
+  headline: string
+  figure: string
+  points: string[]
+}
+
+// The animated scenes of a plan, each over its stretch of the narration. A
+// scene given nothing to show takes the title when it opens the video.
+export function motionScenes(scenes: ShortScene[], times: { start: number; end: number }[], title: string): MotionScene[] {
+  return scenes.map((scene, i) => {
+    const points = (Array.isArray(scene.points) ? scene.points : []).map((p) => String(p).trim()).filter(Boolean).slice(0, 4)
+    const figure = String(scene.figure ?? '').trim().slice(0, 12)
+    const headline = String(scene.headline ?? '').trim() || (i === 0 && !figure && !points.length ? title : '')
+    return { start: +times[i].start.toFixed(3), end: +times[i].end.toFixed(3), headline, figure, points }
+  })
+}
+
+// Whether the scenes are animations: when asked, or when there is nothing else to show.
+export function wantsMotion(visuals: ShortVisuals | undefined, hasStock: boolean, hasImages: boolean): boolean {
+  if (visuals === 'motion') return true
+  if (visuals === 'stock' || visuals === 'images') return false
+  return !hasStock && !hasImages
+}
+
 const escapeHtml = (text: string) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
 // The overlay composition: captions, title, progress line and end card, on a
-// transparent background, drawn over the clips by the renderer.
-export function shortOverlay(plan: Pick<ShortPlan, 'title' | 'format' | 'cta'>, words: Word[], speech: number, fps = 30): string {
+// transparent background, drawn over the clips by the renderer. With `motion`
+// it is the whole picture: the animated scenes on a background of its own.
+export function shortOverlay(
+  plan: Pick<ShortPlan, 'title' | 'format' | 'cta'>,
+  words: Word[],
+  speech: number,
+  fps = 30,
+  motion?: MotionScene[],
+): string {
   const [width, height] = SIZES[plan.format]
   const unit = Math.min(width, height) / 1080
   const duration = speech + TAIL
   const groups = captionGroups(words).map((g) => ({ s: +g.start.toFixed(3), e: +g.end.toFixed(3), w: g.words.map((w) => [w.text, +w.start.toFixed(3)]) }))
-  const data = JSON.stringify({ groups, speech, duration }).replace(/</g, '\\u003c')
+  const data = JSON.stringify({ groups, speech, duration, scenes: motion ?? [] }).replace(/</g, '\\u003c')
   const px = (n: number) => `${Math.round(n * unit)}px`
+  // The animated scenes sit between the title and the captions; a wide or
+  // square frame puts the figure beside the words.
+  const [top, bottom] = plan.format === '9:16' ? [0.25, 0.62] : plan.format === '16:9' ? [0.27, 0.67] : [0.28, 0.62]
+  const stage = !motion
+    ? ''
+    : `
+#stage { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(160deg, #101830 0%, #06080c 62%); }
+.blob { position: absolute; left: 0; top: 0; width: ${px(1100)}; height: ${px(1100)}; border-radius: 50%; opacity: .5; will-change: transform; }
+.scene { position: absolute; left: ${px(72)}; right: ${px(72)}; top: ${Math.round(height * top)}px; height: ${Math.round(height * (bottom - top))}px;
+  display: flex; align-items: center; opacity: 0; }
+.scene .in { width: 100%; display: flex; flex-direction: ${plan.format === '9:16' ? 'column' : 'row'}; align-items: ${plan.format === '9:16' ? 'flex-start' : 'center'}; gap: ${px(plan.format === '9:16' ? 36 : 64)}; transform-origin: 0 50%; }
+.fig { font-size: ${px(200)}; font-weight: 700; line-height: 1; letter-spacing: ${px(-4)}; white-space: nowrap; transform-origin: 0 60%; }
+.txt { min-width: 0; flex: 1; }
+.head { color: #fbefdf; font-size: ${px(92)}; font-weight: 700; line-height: 1.08; letter-spacing: ${px(-1)}; overflow-wrap: anywhere; }
+.head span { display: inline-block; margin-right: .26em; }
+.pt { position: relative; color: #d9dee8; font-size: ${px(54)}; font-weight: 700; line-height: 1.2; margin-top: ${px(26)}; padding-left: ${px(40)}; overflow-wrap: anywhere; }
+.pt i { position: absolute; left: 0; top: .14em; bottom: .14em; width: ${px(10)}; border-radius: ${px(5)}; }
+#count { position: absolute; right: ${px(72)}; top: ${px(56)}; color: rgba(255,255,255,.55); font-size: ${px(34)}; font-weight: 700; letter-spacing: ${px(3)}; }`
+  const motionScript = !motion
+    ? ''
+    : `
+  const HUES = ['#ff6a13', '#3ec6ff', '#8be36b', '#ffd23e', '#c58bff']
+  const back = (x) => 1 + 2.2 * Math.pow(x - 1, 3) + 1.2 * Math.pow(x - 1, 2)
+  const stage = $('stage')
+  const blobs = [0, 1, 2].map((k) => {
+    const el = document.createElement('div')
+    el.className = 'blob'
+    stage.insertBefore(el, stage.firstChild)
+    return el
+  })
+  const built = D.scenes.map((s, i) => {
+    const hue = HUES[i % HUES.length]
+    const el = document.createElement('div')
+    el.className = 'scene'
+    const inner = document.createElement('div')
+    inner.className = 'in'
+    el.appendChild(inner)
+    let fig = null
+    if (s.figure) {
+      fig = document.createElement('div')
+      fig.className = 'fig'
+      fig.style.color = hue
+      fig.textContent = s.figure
+      inner.appendChild(fig)
+    }
+    const txt = document.createElement('div')
+    txt.className = 'txt'
+    inner.appendChild(txt)
+    const head = document.createElement('div')
+    head.className = 'head'
+    const spans = s.headline.split(/\\s+/).filter(Boolean).map((word) => {
+      const span = document.createElement('span')
+      span.textContent = word
+      head.appendChild(span)
+      return span
+    })
+    if (spans.length) txt.appendChild(head)
+    const points = s.points.map((text) => {
+      const p = document.createElement('div')
+      p.className = 'pt'
+      const mark = document.createElement('i')
+      mark.style.background = hue
+      p.appendChild(mark)
+      p.appendChild(document.createTextNode(text))
+      txt.appendChild(p)
+      return p
+    })
+    stage.appendChild(el)
+    // A number counts up to its value: what is around it stays.
+    const number = /^(\\D*?)(\\d+)([.,]\\d+)?(.*)$/.exec(s.figure)
+    return { s, el, inner, fig, spans, points, hue, number, fit: 0 }
+  })
+  function scenes(t) {
+    blobs.forEach((el, k) => {
+      const at = D.scenes.findIndex((s) => t < s.end)
+      const hue = HUES[((at < 0 ? D.scenes.length - 1 : at) + k * 2) % HUES.length]
+      const x = (0.5 + 0.42 * Math.sin(t * (0.21 + 0.07 * k) + k * 2.1)) * ${width} - ${Math.round(550 * unit)}
+      const y = (0.5 + 0.42 * Math.cos(t * (0.17 + 0.05 * k) + k * 1.3)) * ${height} - ${Math.round(550 * unit)}
+      el.style.background = 'radial-gradient(circle, ' + hue + '55 0%, ' + hue + '00 66%)'
+      el.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)'
+    })
+    let current = 0
+    built.forEach((b, i) => {
+      const local = t - b.s.start
+      const length = b.s.end - b.s.start
+      if (local >= 0) current = i
+      const last = i === built.length - 1
+      const show = clamp(local / 0.3) * (1 - clamp((t - (last ? D.speech : b.s.end - 0.25)) / 0.25))
+      b.el.style.opacity = show
+      if (show <= 0) return
+      // Words too long for the room are made smaller, once the font is there.
+      if (!b.fit && (!document.fonts || document.fonts.status === 'loaded')) {
+        b.inner.style.transform = 'none'
+        b.fit = Math.min(1, b.el.clientHeight / Math.max(1, b.inner.offsetHeight))
+      }
+      const rise = (1 - ease(clamp(local / 0.5))) * 46
+      b.inner.style.transform = 'translateY(' + rise.toFixed(2) + 'px) scale(' + (b.fit || 1) + ')'
+      if (b.fig) {
+        const pop = clamp(local / 0.55)
+        b.fig.style.transform = 'scale(' + (0.6 + 0.4 * back(pop)).toFixed(4) + ')'
+        if (b.number) {
+          const value = Math.round(Number(b.number[2]) * ease(clamp(local / Math.min(1.1, length * 0.5))))
+          b.fig.textContent = b.number[1] + value + (b.number[3] || '') + b.number[4]
+        }
+      }
+      b.spans.forEach((span, j) => {
+        const p = ease(clamp((local - 0.12 - j * 0.07) / 0.35))
+        span.style.opacity = p
+        span.style.transform = 'translateY(' + ((1 - p) * 26).toFixed(2) + 'px)'
+      })
+      b.points.forEach((point, k) => {
+        const at = Math.min(Math.max(0.3, length - 0.6), 0.7 + (k * Math.max(0, length - 1.3)) / b.points.length)
+        const p = ease(clamp((local - at) / 0.35))
+        point.style.opacity = p
+        point.style.transform = 'translateX(' + ((p - 1) * 36).toFixed(2) + 'px)'
+      })
+    })
+    $('count').textContent = built.length > 1 && t < D.speech ? String(current + 1).padStart(2, '0') + ' / ' + String(built.length).padStart(2, '0') : ''
+  }`
   return `<!DOCTYPE html>
 <html lang="pt-BR"><head>
 <meta charset="UTF-8">
@@ -101,7 +262,7 @@ export function shortOverlay(plan: Pick<ShortPlan, 'title' | 'format' | 'cta'>, 
 <title>${escapeHtml(plan.title)}</title>
 <style>
 @font-face { font-family: Plex; font-weight: 700; src: url(${plexBold}) format('woff2'); }
-html, body { margin: 0; width: ${width}px; height: ${height}px; overflow: hidden; background: transparent; font-family: Plex, 'Helvetica Neue', Arial, sans-serif; }
+html, body { margin: 0; width: ${width}px; height: ${height}px; overflow: hidden; background: ${motion ? '#06080c' : 'transparent'}; font-family: Plex, 'Helvetica Neue', Arial, sans-serif; }
 #bar { position: absolute; left: 0; top: 0; height: ${px(8)}; background: #ff6a13; width: 0; }
 #title { position: absolute; left: ${px(72)}; right: ${px(72)}; top: ${Math.round(height * 0.12)}px; color: #fff; font-size: ${px(56)}; font-weight: 700; line-height: 1.15;
   text-shadow: 0 ${px(3)} ${px(18)} rgba(0,0,0,.75); opacity: 0; }
@@ -114,9 +275,9 @@ html, body { margin: 0; width: ${width}px; height: ${height}px; overflow: hidden
 #end { position: absolute; inset: 0; background: #06080c; opacity: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: ${px(80)}; box-sizing: border-box; }
 #end h1 { color: #fbefdf; font-size: ${px(88)}; line-height: 1.1; margin: 0; }
 #end .rule { width: ${px(420)}; height: ${px(6)}; background: #ff6a13; margin: ${px(48)} 0; border-radius: ${px(3)}; }
-#end p { color: #ff6a13; font-size: ${px(48)}; margin: 0; letter-spacing: ${px(2)}; }
+#end p { color: #ff6a13; font-size: ${px(48)}; margin: 0; letter-spacing: ${px(2)}; }${stage}
 </style></head><body>
-<div id="bar"></div>
+${motion ? '<div id="stage"><div id="count"></div></div>\n' : ''}<div id="bar"></div>
 <div id="title">${escapeHtml(plan.title)}</div>
 <div id="caption"></div>
 <div id="end"><h1>${escapeHtml(plan.title)}</h1><div class="rule"></div><p>${escapeHtml(plan.cta ?? '')}</p></div>
@@ -125,9 +286,9 @@ html, body { margin: 0; width: ${width}px; height: ${height}px; overflow: hidden
   const $ = (id) => document.getElementById(id)
   const clamp = (v) => Math.min(1, Math.max(0, v))
   const ease = (x) => 1 - Math.pow(1 - x, 3)
-  let shown = -1
+  let shown = -1${motionScript}
   function render(t) {
-    $('bar').style.width = (100 * clamp(t / D.speech)) + '%'
+${motion ? '    scenes(t)\n' : ''}    $('bar').style.width = (100 * clamp(t / D.speech)) + '%'
     const title = clamp(t / 0.35) * (1 - clamp((t - 2.2) / 0.4))
     $('title').style.opacity = title
     $('title').style.transform = 'translateY(' + (1 - ease(clamp(t / 0.5))) * 30 + 'px)'
@@ -259,8 +420,9 @@ export async function makeShortVideo(job: {
 
   const imageTarget = job.imageTarget ? stillTarget(job.imageTarget, plan.format) : null
   const hasStock = stockServices(settings).length > 0
-  const allImages = wantsImages(plan.visuals, hasStock, !!imageTarget)
-  if (!allImages && !hasStock) {
+  const animated = wantsMotion(plan.visuals, hasStock, !!imageTarget)
+  const allImages = !animated && wantsImages(plan.visuals, hasStock, !!imageTarget)
+  if (!animated && !allImages && !hasStock) {
     throw new Error('No key for Pexels or Pixabay and no image service: add one in Settings → Media.')
   }
   // A scene drawn by the image service, saved in the project.
@@ -275,11 +437,16 @@ export async function makeShortVideo(job: {
   }
 
   const used = new Set<string>()
-  const clips: { file: string; duration: number }[] = []
+  const clips: { file?: string; duration: number }[] = []
   const credits: string[] = []
   for (const [i, scene] of scenes.entries()) {
-    step(`imagens ${i + 1}/${scenes.length}`)
     const seconds = times[i].end - times[i].start
+    if (animated) {
+      // Nothing to fetch: the scene is drawn with the captions.
+      clips.push({ duration: seconds })
+      continue
+    }
+    step(`imagens ${i + 1}/${scenes.length}`)
     if (allImages) {
       const drawn = await drawScene(i, scene)
       clips.push({ file: drawn.file, duration: seconds })
@@ -333,7 +500,7 @@ export async function makeShortVideo(job: {
     body: JSON.stringify({
       project: project.path,
       name: stem,
-      html: shortOverlay(plan, narration.words, narration.duration),
+      html: shortOverlay(plan, narration.words, narration.duration, 30, animated ? motionScenes(scenes, times, plan.title) : undefined),
       format: plan.format,
       narration: voiceFile,
       ...(music ? { music } : {}),
@@ -350,9 +517,11 @@ export async function makeShortVideo(job: {
   }
   if (!name) throw new Error('The renderer stopped without a video.')
   const file = `videos/${name}`
-  await saveFiles(project.path, [
-    { name: 'CREDITOS.md', content: `\n## ${file}\n\n${credits.join('\n')}\n`, append: true },
-  ])
+  if (credits.length) {
+    await saveFiles(project.path, [
+      { name: 'CREDITOS.md', content: `\n## ${file}\n\n${credits.join('\n')}\n`, append: true },
+    ])
+  }
   return {
     file,
     url: fileUrl(project.path, file),

@@ -134,6 +134,10 @@ manager) and Chrome, Edge or Playwright's Chromium.
   image from your image service (Runware, OpenAI, Gemini, ComfyUI…) for each,
   cuts them to the voice (images with a slow zoom), adds word-by-word captions, title, end card and music
   under the voice, and saves the MP4 with a `CREDITOS.md` in the project folder.
+  Ask for **motion** (or have neither a stock key nor an image service) and the
+  scenes are animations TSRS draws itself: a headline, a number that counts up
+  or an emoji, and points that come in one by one, over a moving background.
+  That needs only a voice.
 - **Design tools** for the pages a conversation makes: the model finds real,
   openly licensed pictures of the subject (Openverse, Wikimedia Commons, the Art
   Institute of Chicago, the Met; no key), saves them in `imagens/` with their

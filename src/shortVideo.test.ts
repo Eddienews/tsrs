@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Word } from './narration'
 import { narrator, shortToolSet } from './shortTool'
-import { TAIL, captionGroups, chooseClip, imagePrompt, shortOverlay, stillTarget, wantsImages } from './shortVideo'
+import { TAIL, captionGroups, chooseClip, imagePrompt, motionScenes, shortOverlay, stillTarget, wantsImages, wantsMotion } from './shortVideo'
 import type { StockClip } from './stock'
 import type { Settings } from './types'
 
@@ -50,9 +50,10 @@ describe('short video parts', () => {
     expect(narrator(settings, false, eleven)).toEqual(eleven)
     expect(narrator(settings, false, { ...eleven, model: 'music' })).toBeNull()
     expect(narrator(settings, false, null)).toBeNull()
-    // No voice or no stock key: no tool.
+    // No voice: no tool.
     expect(shortToolSet({ settings, project: () => undefined, voice: null, musicTarget: null, onStep: () => {}, onDone: () => {} })).toBeNull()
-    expect(shortToolSet({ settings, project: () => undefined, voice: eleven, musicTarget: null, onStep: () => {}, onDone: () => {} })).toBeNull()
+    // A voice alone is enough: the scenes can be animations.
+    expect(shortToolSet({ settings, project: () => undefined, voice: eleven, musicTarget: null, onStep: () => {}, onDone: () => {} })).not.toBeNull()
     // No stock key but an image service: the scenes are drawn, so the tool is offered.
     const runware = { source: 'runware', model: 'runware:101@1', options: '' }
     expect(shortToolSet({ settings, project: () => undefined, voice: eleven, musicTarget: null, imageTarget: runware, onStep: () => {}, onDone: () => {} })).not.toBeNull()
@@ -87,5 +88,47 @@ describe('short video AI images', () => {
       'a steaming cup on a wooden table. warm film photo. no text, no letters, no watermark',
     )
     expect(imagePrompt({ text: 'Bom dia', search: 'coffee cup' }, { title: 'Coffee' })).toBe('coffee cup. no text, no letters, no watermark')
+  })
+})
+
+describe('short video animated scenes', () => {
+  it('animates when asked, or when there is neither stock nor an image service', () => {
+    expect(wantsMotion('motion', true, true)).toBe(true)
+    expect(wantsMotion('auto', false, false)).toBe(true)
+    expect(wantsMotion(undefined, false, false)).toBe(true)
+    expect(wantsMotion('auto', true, false)).toBe(false)
+    expect(wantsMotion('auto', false, true)).toBe(false)
+    expect(wantsMotion('images', false, false)).toBe(false)
+    expect(wantsMotion('stock', false, false)).toBe(false)
+  })
+
+  it('lays each scene over its stretch of the narration', () => {
+    const times = [{ start: 0, end: 2.5 }, { start: 2.5, end: 6 }, { start: 6, end: 9.25 }]
+    const scenes = motionScenes(
+      [
+        { text: 'a', search: '' },
+        { text: 'b', search: '', headline: ' Três passos ', figure: '70%', points: ['um', ' ', 'dois', 'três', 'quatro', 'cinco'] },
+        { text: 'c', search: '' },
+      ],
+      times,
+      'O café',
+    )
+    // The opening scene shows the title when it was given nothing; later ones stay bare.
+    expect(scenes[0]).toEqual({ start: 0, end: 2.5, headline: 'O café', figure: '', points: [] })
+    expect(scenes[1]).toEqual({ start: 2.5, end: 6, headline: 'Três passos', figure: '70%', points: ['um', 'dois', 'três', 'quatro'] })
+    expect(scenes[2].headline).toBe('')
+  })
+
+  it('draws the scenes in the composition, on a background of its own', () => {
+    const scenes = [{ start: 0, end: 2, headline: 'Do grão <à> xícara', figure: '3x', points: ['Torra'] }]
+    const html = shortOverlay({ title: 'Café', format: '16:9' }, words('Oi pessoal'), 2, 30, scenes)
+    expect(html).not.toContain('background: transparent')
+    expect(html).toContain('<div id="stage">')
+    expect(html).toContain('"scenes":[{"start":0,"end":2,"headline":"Do grão \\u003cà> xícara","figure":"3x","points":["Torra"]}]')
+    expect(html).toContain('scenes(t)')
+    // Without scenes it stays an overlay.
+    const overlay = shortOverlay({ title: 'Café', format: '16:9' }, words('Oi pessoal'), 2)
+    expect(overlay).not.toContain('id="stage"')
+    expect(overlay).toContain('"scenes":[]')
   })
 })
