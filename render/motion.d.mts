@@ -7,6 +7,7 @@ export interface MotionSettings {
 
 export const MOTION_DEFAULTS: MotionSettings
 export function motionSettings(code: string): MotionSettings
+export function motionDefaulted(code: string): string[]
 export function motionHead(
   code: string,
   base: string,

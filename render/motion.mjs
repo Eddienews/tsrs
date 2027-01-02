@@ -44,6 +44,15 @@ export function motionSettings(code) {
   return settings
 }
 
+// The size and duration tags a composition lacks, or has with a value that
+// cannot be read: the ones the defaults stood in for. fps is left out, because
+// its default suits any video.
+export function motionDefaulted(code) {
+  const size = /^\d+\s*[x×]\s*\d+$/i.test(meta(code, 'nwlab:size') ?? '')
+  const duration = Number.isFinite(Number.parseFloat(meta(code, 'nwlab:duration') ?? ''))
+  return [...(size ? [] : ['nwlab:size']), ...(duration ? [] : ['nwlab:duration'])]
+}
+
 // Libraries a composition may use, served from public/motion/: anime.js 4.5.0
 // and lottie-web 5.13.0 (SVG player), both MIT. Loaded only when the code
 // names them.

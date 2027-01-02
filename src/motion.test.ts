@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { MOTION_DEFAULTS, insertHead } from '../render/motion.mjs'
+import { MOTION_DEFAULTS, insertHead, motionDefaulted } from '../render/motion.mjs'
 import {
   artifactName,
   isMotion,
@@ -81,4 +81,9 @@ test('the preview note explains the motion contract', () => {
     lang: 'motion',
     code: '<h1>x</h1>',
   })
+})
+
+test('names the size and duration tags the defaults stood in for', () => {
+  expect(motionDefaulted(COMPOSITION)).toEqual([])
+  expect(motionDefaulted('<meta name="duration" content="30"><meta name="nwlab:size" content="wide">')).toEqual(['nwlab:size', 'nwlab:duration'])
 })
