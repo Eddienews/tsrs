@@ -79,11 +79,16 @@ test('works on project folders, the board, the schedule and local images, asking
   expect(notes).toContain('script.md · tsrs command')
   expect(notes).toContain('midia/dot.png · tsrs command')
 
-  await run('projects write', { project: 'cafe-aurora-ad', file: 'ad.html', text: '<p>ad</p>' })
+  await run('projects write', { project: 'cafe-aurora-ad', file: 'ad.html', text: '<meta name="duration" content="30"><p>ad</p>' })
   const frames: unknown[] = []
   const video = await run('render motion', { project: 'cafe-aurora-ad', file: 'ad.html' }, false, (f: unknown) => frames.push(f))
   expect(video.result.file).toBe('videos/ad.mp4')
   expect(frames).toEqual([{ frame: 1, frames: 2 }, { frame: 2, frames: 2 }])
+  // Tags with other names are not read: the agent is told the defaults were used, and which tags to add.
+  expect(video.result).toMatchObject({ width: 1080, height: 1920, duration: 6, defaulted: ['nwlab:size', 'nwlab:duration'] })
+  expect(video.text).toContain('<meta name="nwlab:size" content="1920x1080">')
+  await run('projects write', { project: 'cafe-aurora-ad', file: 'wide.html', text: '<meta name="nwlab:size" content="1920x1080"><meta name="nwlab:duration" content="30">' })
+  expect((await run('render motion', { project: 'cafe-aurora-ad', file: 'wide.html' })).text).toBe('Rendered videos/wide.mp4 in cafe-aurora-ad: 1920x1080, 30 s, 30 fps.')
   expect((await run('design check', { project: 'cafe-aurora-ad', file: 'ad.html' })).text).toContain('.taste-skill/inspect/768.png')
 
   const card = (await run('board add', { title: 'Cafe Aurora ad', kind: 'ad', due: '2026-11-07', project: 'cafe-aurora-ad' })).result

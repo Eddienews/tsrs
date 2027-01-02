@@ -28,6 +28,7 @@ import { WAIT_MAX } from './jobs.mjs'
 import { edl, fcpxml, probe, resolveZip } from './nle.mjs'
 import { VOICE_ID } from './revoice.mjs'
 import { allowed, listFiles, openProject, projectFile, projectsRoot, readText, slug, writeFiles } from './projects.mjs'
+import { motionDefaulted, motionSettings } from '../render/motion.mjs'
 
 export const AGENT_PATH = '/__tsrs/agent'
 export const AGENT_FILE = '.tsrs-agent.json'
@@ -391,7 +392,15 @@ export function createAgent(deps, root = projectsRoot()) {
       )
       const rel = relative(folder, path).split('\\').join('/')
       await note(folder, [rel])
-      return { text: `Rendered ${rel} in ${basename(folder)}.`, result: { project: folder, file: rel, path } }
+      // An agent cannot watch the video, so it is told what came out, and
+      // which tags to add when the defaults decided the size or the length.
+      const { width, height, duration, fps } = motionSettings(html)
+      const defaulted = motionDefaulted(html)
+      const made = `Rendered ${rel} in ${basename(folder)}: ${width}x${height}, ${duration} s, ${fps} fps.`
+      const fix = defaulted.length
+        ? ` The page has no valid ${defaulted.join(' or ')} meta tag, so TSRS used its default. If that is not the video you want, add <meta name="nwlab:size" content="1920x1080"> and <meta name="nwlab:duration" content="30"> (your values) to the head and render again.`
+        : ''
+      return { text: made + fix, result: { project: folder, file: rel, path, width, height, duration, fps, defaulted } }
     },
 
     async 'video check'(args) {

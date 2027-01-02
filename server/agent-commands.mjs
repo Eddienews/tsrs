@@ -72,10 +72,15 @@ export const COMMANDS = [
   {
     name: 'render motion',
     kind: 'write',
-    summary: "Renders a motion composition (an HTML page of the project) to MP4, in the project's videos/.",
+    summary: "Renders a motion composition (an HTML page of the project) to MP4, in the project's videos/. The page's meta tags set the video's size and length.",
     args: [
       { name: 'project', at: 0, required: true, help: 'project folder' },
-      { name: 'file', at: 1, required: true, help: 'the composition, like motion-1.html' },
+      {
+        name: 'file',
+        at: 1,
+        required: true,
+        help: 'the composition, like motion-1.html, with <meta name="nwlab:size" content="1920x1080"> and <meta name="nwlab:duration" content="30"> (seconds) in its head; without them the video is 1080x1920 and 6 s',
+      },
       { name: 'audio', help: 'a soundtrack inside the project, like midia/track.mp3' },
       { name: 'name', help: 'the video file name (without .mp4)' },
     ],
