@@ -87,7 +87,7 @@ test('works on project folders, the board, the schedule and local images, asking
   // Tags with other names are not read: the agent is told the defaults were used, and which tags to add.
   expect(video.result).toMatchObject({ width: 1080, height: 1920, duration: 6, defaulted: ['nwlab:size', 'nwlab:duration'] })
   expect(video.text).toContain('<meta name="nwlab:size" content="1920x1080">')
-  await run('projects write', { project: 'cafe-aurora-ad', file: 'wide.html', text: '<meta name="nwlab:size" content="1920x1080"><meta name="nwlab:duration" content="30">' })
+  await run('projects write', { project: 'cafe-aurora-ad', file: 'wide.html', text: '<meta name="nwlab:size" content="1920x1080"><meta name="nwlab:duration" content="30.01">' })
   expect((await run('render motion', { project: 'cafe-aurora-ad', file: 'wide.html' })).text).toBe('Rendered videos/wide.mp4 in cafe-aurora-ad: 1920x1080, 30 s, 30 fps.')
   expect((await run('design check', { project: 'cafe-aurora-ad', file: 'ad.html' })).text).toContain('.taste-skill/inspect/768.png')
 

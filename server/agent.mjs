@@ -394,7 +394,9 @@ export function createAgent(deps, root = projectsRoot()) {
       await note(folder, [rel])
       // An agent cannot watch the video, so it is told what came out, and
       // which tags to add when the defaults decided the size or the length.
-      const { width, height, duration, fps } = motionSettings(html)
+      const { width, height, duration: asked, fps } = motionSettings(html)
+      // The renderer makes whole frames, so the video can be a little longer or shorter than asked.
+      const duration = Number((Math.max(1, Math.round(asked * fps)) / fps).toFixed(2))
       const defaulted = motionDefaulted(html)
       const made = `Rendered ${rel} in ${basename(folder)}: ${width}x${height}, ${duration} s, ${fps} fps.`
       const fix = defaulted.length
